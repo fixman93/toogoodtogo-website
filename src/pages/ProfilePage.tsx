@@ -14,15 +14,13 @@ import { MARKET_LIST, MARKET_NAME_EN, market, setMarket } from '@/config/markets
 import { StandingNotice } from '@/features/business/StandingNotice'
 import { useAuth } from '@/features/auth/auth-context'
 import { PLATFORM_ROLES } from '@/api/types'
-import { useDeleteAccount, useReservations, useUpdatePreferences, useUpdateProfile, useUploadImage } from '@/hooks/api'
+import { useDeleteAccount, useImpact, useUpdatePreferences, useUpdateProfile, useUploadImage } from '@/hooks/api'
 import { isNativeApp } from '@/lib/platform'
 import { currentSubscription, disablePush, enablePush, pushSupported } from '@/lib/push'
 import { activeLocale, language, localize, setLanguage, setScript, script, t } from '@/i18n'
 import { formatDate, formatMoney } from '@/lib/format'
 import { cn } from '@/lib/utils'
 
-/** Rough CO2e avoided per rescued bag (kg) — same estimate as the backend. */
-const CO2E_KG_PER_BAG = 2.7
 const co2Formatter = new Intl.NumberFormat(activeLocale, { maximumFractionDigits: 1 })
 
 function DeleteAccount() {
@@ -75,20 +73,16 @@ function DeleteAccount() {
   )
 }
 
+/** Same numbers as the full /impact page (useImpact) — never recomputed locally, so the two can't drift apart. */
 function Impact() {
-  const { data } = useReservations('history')
-  const collected = data?.data.filter((r) => r.status === 'collected') ?? []
-  const bags = collected.reduce((sum, r) => sum + r.quantity, 0)
-  // Savings per currency (bags bought in Serbia and Montenegro aren't added together).
-  const savedBy = new Map<string, number>()
-  for (const r of collected) savedBy.set(r.currency, (savedBy.get(r.currency) ?? 0) + (r.originalUnitPriceMinor - r.unitPriceMinor) * r.quantity)
-  const saved = savedBy.size ? [...savedBy].map(([currency, minor]) => formatMoney(minor, currency)).join(' + ') : formatMoney(0, market.currency)
-  const co2Kg = bags * CO2E_KG_PER_BAG
+  const { data } = useImpact()
+  if (!data) return null
+  const saved = data.savings.length ? data.savings.map((s) => formatMoney(s.minor, s.currency)).join(' + ') : formatMoney(0, market.currency)
   return (
     <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
       <Card className="p-4">
         <Leaf className="mb-2 size-5 text-success" />
-        <p className="text-2xl font-extrabold">{bags}</p>
+        <p className="text-2xl font-extrabold">{data.bags}</p>
         <p className="text-sm text-muted-foreground">{t('profile.bagsSaved')}</p>
       </Card>
       <Card className="p-4">
@@ -98,7 +92,7 @@ function Impact() {
       </Card>
       <Card className="col-span-2 p-4 sm:col-span-1" title={t('profile.co2Hint')}>
         <Cloud className="mb-2 size-5 text-primary" />
-        <p className="text-2xl font-extrabold">{co2Formatter.format(co2Kg)} kg</p>
+        <p className="text-2xl font-extrabold">{co2Formatter.format(data.co2Kg)} kg</p>
         <p className="text-sm text-muted-foreground">{t('profile.co2')}</p>
         <p className="mt-0.5 text-xs text-muted-foreground">{t('profile.co2Hint')}</p>
       </Card>

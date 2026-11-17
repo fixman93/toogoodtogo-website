@@ -550,7 +550,7 @@ export const srLatn = {
   'profile.moneySaved': 'Ušteđeno',
   'profile.businessPortal': 'Portal za partnere',
   'profile.co2': 'CO₂e izbegnuto',
-  'profile.co2Hint': 'Procena: ~2,7 kg CO₂e po spašenoj kesi.',
+  'profile.co2Hint': 'Procena: ~2,5 kg CO₂e po spašenoj kesi (1 kg hrane × 2,5 kg CO₂e/kg, isti red veličine kao kod drugih aplikacija za spas hrane).',
   'profile.becomePartner': 'Postani partner',
   'profile.becomePartnerText': 'Imaš pekaru, restoran ili prodavnicu? Prodaj višak hrane.',
   'profile.privacy': 'Privatnost',

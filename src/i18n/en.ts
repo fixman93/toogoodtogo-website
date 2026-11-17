@@ -551,7 +551,7 @@ export const en = {
   'profile.moneySaved': 'Money saved',
   'profile.businessPortal': 'Partner portal',
   'profile.co2': 'CO₂e avoided',
-  'profile.co2Hint': 'Estimate: ~2.7 kg CO₂e per bag saved.',
+  'profile.co2Hint': 'Estimate: ~2.5 kg CO₂e per bag saved (1 kg of food × 2.5 kg CO₂e/kg, the same order of magnitude as other food-waste apps).',
   'profile.becomePartner': 'Become a partner',
   'profile.becomePartnerText': 'Do you have a bakery, restaurant or store? Sell your surplus food.',
   'profile.privacy': 'Privacy',
