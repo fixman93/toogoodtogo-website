@@ -41,6 +41,7 @@ import {
   useStaffAccess,
   useSetStaffAccess,
   useSetCommission,
+  useSetPayAtPickup,
   useTicket,
   useDecideApplication,
   useSetBusinessActive,
@@ -497,6 +498,50 @@ function UsersTab() {
 // ---------------------------------------------------------------------------
 // Businesses
 
+/**
+ * Online prepayment is the default for every location. Only the super admin
+ * (role "admin") may let a location take payment in the shop instead.
+ */
+function PayModeControl({ business: b }: { business: AdminBusiness }) {
+  const { user } = useAuth()
+  const set = useSetPayAtPickup()
+  const [asking, setAsking] = useState(false)
+  const [note, setNote] = useState('')
+  const inShop = b.paymentMode === 'pay_at_pickup'
+  if (user?.role !== 'admin') return null
+  if (!asking) {
+    return (
+      <Button size="sm" variant="outline" onClick={() => setAsking(true)}>
+        {inShop ? t('admin.payMode.revoke') : t('admin.payMode.allow')}
+      </Button>
+    )
+  }
+  return (
+    <div className="w-full space-y-2 rounded-xl border bg-card p-3 sm:w-80">
+      <p className="text-sm font-semibold">{inShop ? t('admin.payMode.confirmRevoke') : t('admin.payMode.confirm')}</p>
+      <Input value={note} onChange={(e) => setNote(e.target.value)} placeholder={t('admin.payMode.note')} maxLength={300} className="h-9 rounded-lg text-sm" />
+      {set.isError && (
+        <p role="alert" className="text-xs font-semibold text-destructive">
+          {set.error instanceof ApiError ? set.error.message : t('common.errorText')}
+        </p>
+      )}
+      <div className="flex gap-2">
+        <Button
+          size="sm"
+          disabled={set.isPending}
+          onClick={() => set.mutate({ businessId: b.id, allowed: !inShop, note: note.trim() || undefined }, { onSuccess: () => { setAsking(false); setNote('') } })}
+        >
+          {set.isPending && <Loader2 className="animate-spin" />}
+          {inShop ? t('admin.payMode.revoke') : t('admin.payMode.allow')}
+        </Button>
+        <Button size="sm" variant="ghost" onClick={() => setAsking(false)}>
+          {t('partner.cancel')}
+        </Button>
+      </div>
+    </div>
+  )
+}
+
 function BusinessRow({ business: b }: { business: AdminBusiness }) {
   const toggle = useSetBusinessActive()
   return (
@@ -507,6 +552,7 @@ function BusinessRow({ business: b }: { business: AdminBusiness }) {
           <p className="flex items-center gap-2 font-semibold">
             <span className="truncate">{b.name}</span>
             <Badge variant={b.isActive ? 'success' : 'muted'}>{b.isActive ? t('partner.locationActive') : t('partner.locationInactive')}</Badge>
+            <Badge variant={b.paymentMode === 'pay_at_pickup' ? 'accent' : 'secondary'}>{b.paymentMode === 'pay_at_pickup' ? t('admin.payMode.shop') : t('admin.payMode.online')}</Badge>
           </p>
           <p className="truncate text-sm text-muted-foreground">
             {b.address.street}, {b.address.city} · {t(`category.${b.category}`)}
@@ -516,16 +562,13 @@ function BusinessRow({ business: b }: { business: AdminBusiness }) {
           </p>
         </div>
       </div>
-      <Button
-        size="sm"
-        variant={b.isActive ? 'outline' : 'default'}
-        disabled={toggle.isPending}
-        onClick={() => toggle.mutate({ id: b.id, isActive: !b.isActive })}
-        className="self-start sm:self-center"
-      >
-        {toggle.isPending && <Loader2 className="animate-spin" />}
-        {b.isActive ? t('admin.deactivate') : t('admin.activate')}
-      </Button>
+      <div className="flex flex-wrap items-start gap-2 self-start sm:self-center">
+        <PayModeControl business={b} />
+        <Button size="sm" variant={b.isActive ? 'outline' : 'default'} disabled={toggle.isPending} onClick={() => toggle.mutate({ id: b.id, isActive: !b.isActive })}>
+          {toggle.isPending && <Loader2 className="animate-spin" />}
+          {b.isActive ? t('admin.deactivate') : t('admin.activate')}
+        </Button>
+      </div>
     </li>
   )
 }
@@ -558,6 +601,7 @@ function BusinessesTab() {
         ]}
       />
       <p className="text-xs text-muted-foreground">{t('admin.deactivateHint')}</p>
+      <p className="text-xs text-muted-foreground">{t('admin.payMode.hint')}</p>
       {isLoading ? (
         <Skeleton className="h-64 rounded-2xl" />
       ) : isError ? (

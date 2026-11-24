@@ -10,7 +10,8 @@ export async function makeCustomer(overrides: Partial<{ email: string }> = {}) {
   return { user, actor: { id: user.id as string, role: 'customer' } as Actor }
 }
 
-export async function makePartner() {
+/** `payment: 'online'` = the default for real locations (Stripe prepayment); tests default to paying in the shop. */
+export async function makePartner(options: { payment?: 'online' | 'pay_at_pickup' } = {}) {
   const i = next()
   const user = await User.create({ name: `Partner ${i}`, email: `partner${i}@test.local`, passwordHash: 'x', role: 'business' })
   const business = await Business.create({
@@ -22,6 +23,7 @@ export async function makePartner() {
     location: { type: 'Point', coordinates: [20.46, 44.8] },
     timezone: 'Europe/Belgrade',
     currency: 'RSD',
+    ...(options.payment === 'online' ? {} : { payAtPickup: { approvedAt: new Date(), approvedBy: user._id } }),
   })
   return { user, business, actor: { id: user.id as string, role: 'business' } as Actor }
 }

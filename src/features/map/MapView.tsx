@@ -1,4 +1,5 @@
 import { Suspense, useEffect, useMemo, useRef, useState } from 'react'
+import { Geolocation } from '@capacitor/geolocation'
 import { Loader2, MapPinned, Maximize2, Minimize2, X } from 'lucide-react'
 import type { BoundingBox, GeoPoint, OfferFilters } from '@/api/types'
 import { EmptyState, ErrorState } from '@/components/common/StateViews'
@@ -48,9 +49,8 @@ export function MapView({
   useEffect(() => {
     if (asked.current || isDeviceLocation) return
     asked.current = true
-    const permissions = navigator.permissions?.query({ name: 'geolocation' as PermissionName })
-    void (permissions ?? Promise.resolve({ state: 'prompt' } as PermissionStatus))
-      .then((status) => status.state !== 'denied' && locateDevice())
+    void Geolocation.checkPermissions()
+      .then((status) => status.location !== 'denied' && locateDevice())
       .catch(() => locateDevice())
   }, [locateDevice, isDeviceLocation])
 

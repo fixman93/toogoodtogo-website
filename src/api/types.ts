@@ -134,7 +134,11 @@ export interface BusinessSummary {
   rating: { average: number; count: number }
   /** The partner's own delivery; null when it doesn't deliver (customers only see it when on). */
   delivery?: DeliverySettings | null
+  /** Online prepayment by card (default) or paying in the shop (only when the platform approved it). */
+  paymentMode?: PaymentMode
 }
+
+export type PaymentMode = 'online' | 'pay_at_pickup'
 
 export interface DeliverySettings {
   enabled: boolean
@@ -179,6 +183,8 @@ export interface Business extends BusinessSummary {
   currency: string
   ownerId: string
   isActive: boolean
+  /** Set when a platform admin approved paying in the shop for this location. */
+  payAtPickupApprovedAt?: string | null
 }
 
 export type OfferStatus = 'active' | 'paused' | 'expired'
@@ -262,7 +268,17 @@ export interface Reservation {
   timezone: string
   offer: { id: string; title: string; imageUrl?: string }
   business: BusinessSummary
-  payment: { status: PaymentStatus; method: 'pay_at_pickup' | 'online' }
+  payment: {
+    status: PaymentStatus
+    method: 'pay_at_pickup' | 'online'
+    /** Bags + delivery charged online. */
+    amountMinor?: number | null
+    paidAt?: string | null
+    refundedAt?: string | null
+    /** While unpaid (customer only): the Stripe payment page and when the bags are released. */
+    checkoutUrl?: string | null
+    holdExpiresAt?: string | null
+  }
   canCancel: boolean
   /** Collected and already reviewed by the customer. */
   reviewed?: boolean
@@ -274,7 +290,7 @@ export interface Reservation {
   presence?: { firstAt: string; lastAt: string; minDistanceMeters: number } | null
   /** Platform warning: at the shop, but not scanned / cancelled by the partner. */
   integrityAlert?: { kind: 'arrived_not_scanned' | 'arrived_cancelled'; at: string } | null
-  /** Paid at the counter / to the courier: bags + delivery fee. */
+  /** Paid at the counter / to the courier: bags + delivery fee (0 when prepaid online). */
   amountDueMinor: number
   cancelledAt?: string
   collectedAt?: string
@@ -709,6 +725,8 @@ export interface StatementTotals {
   commissionMinor: number
   /** Paid promotions bought in the month. */
   boostMinor?: number
+  /** Prepaid online by customers (bags + delivery): collected by the platform, paid out to the partner. */
+  onlinePaidMinor?: number
   balanceMinor: number
 }
 

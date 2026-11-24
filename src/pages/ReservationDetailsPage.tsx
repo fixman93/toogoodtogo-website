@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { QRCodeSVG } from 'qrcode.react'
-import { Link, useLocation as useRouterLocation, useParams } from 'react-router'
-import { ArrowLeft, CalendarClock, CheckCircle2, ExternalLink, Info, Leaf, Loader2, MapPin, ReceiptText, Send, Sparkles, Star, Truck, Camera, X, MapPinCheck } from 'lucide-react'
+import { Link, useLocation as useRouterLocation, useParams, useSearchParams } from 'react-router'
+import { ArrowLeft, CalendarClock, CheckCircle2, CreditCard, ExternalLink, Info, Leaf, Loader2, MapPin, ReceiptText, Send, Sparkles, Star, Truck, Camera, X, MapPinCheck } from 'lucide-react'
 import type { Reservation } from '@/api/types'
 import { ApiError } from '@/api/client'
 import { RequireAuth } from '@/components/common/RequireAuth'
@@ -13,13 +13,60 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Textarea } from '@/components/ui/textarea'
-import { useAddReview, useUploadImage, useBusiness, useCancelReservation, usePickupCheck, useReservation, useShareReservation } from '@/hooks/api'
+import { useAddReview, useUploadImage, useBusiness, useCancelReservation, usePickupCheck, useReservation, useShareReservation, useSyncPayment } from '@/hooks/api'
 import { t } from '@/i18n'
 import { formatMoney, formatPickupWindow, formatTime } from '@/lib/format'
 import { pickupQrValue } from '@/lib/pickup'
 import { directionsUrl } from '@/lib/geo'
 import { DeliveryTracker } from '@/features/delivery/DeliveryTracker'
 import { useArrivalCheck } from '@/features/reservations/useArrivalCheck'
+import { onCheckoutClosed, openCheckout } from '@/lib/payment'
+
+/** How it's paid, as the customer should read it. */
+function paymentLabel(r: Reservation) {
+  if (r.payment.status === 'refunded') return t('reservations.payment.refunded')
+  if (r.payment.method === 'online' && r.payment.status === 'paid') return t('pay.paidOnline')
+  if (r.payment.method === 'pay_at_pickup' && r.status !== 'collected') return t('pay.payAtShop')
+  return t(`reservations.payment.${r.payment.status}`)
+}
+
+/** Bags are held but not paid yet: back to Stripe's payment page. */
+function PaymentPending({ reservation: r, checking, interrupted }: { reservation: Reservation; checking: boolean; interrupted: boolean }) {
+  const amount = r.payment.amountMinor ?? r.totalMinor + (r.delivery?.feeMinor ?? 0)
+  const [opened, setOpened] = useState(false)
+  if (checking) {
+    return (
+      <div role="status" className="flex items-center gap-3 rounded-2xl bg-secondary p-4 font-semibold">
+        <Loader2 className="size-5 shrink-0 animate-spin" />
+        {t('pay.checking')}
+      </div>
+    )
+  }
+  return (
+    <Card className="space-y-3 border-accent p-5">
+      <p className="flex items-center gap-2 text-lg font-extrabold">
+        <CreditCard className="size-5 text-primary" />
+        {t('pay.pendingTitle')}
+      </p>
+      {interrupted && <p className="text-sm font-semibold text-destructive">{t('pay.cancelled')}</p>}
+      {r.payment.holdExpiresAt && <p className="text-sm text-muted-foreground">{t('pay.pendingText', { time: formatTime(r.payment.holdExpiresAt, r.timezone) })}</p>}
+      <p className="text-xs text-muted-foreground">{t('pay.qrAfterPayment')}</p>
+      {r.payment.checkoutUrl && (
+        <Button
+          size="lg"
+          className="w-full"
+          onClick={() => {
+            setOpened(true)
+            void openCheckout(r.payment.checkoutUrl!)
+          }}
+        >
+          {t('pay.payNow', { amount: formatMoney(amount, r.currency) })}
+        </Button>
+      )}
+      {opened && <p className="text-center text-xs text-muted-foreground">{t('pay.openedInBrowser')}</p>}
+    </Card>
+  )
+}
 
 function Details() {
   const { id } = useParams()
@@ -31,6 +78,30 @@ function Details() {
   const arrival = useArrivalCheck(r)
   const [confirming, setConfirming] = useState(false)
   const queryClient = useQueryClient()
+  const [search, setSearch] = useSearchParams()
+  const paymentReturn = search.get('payment') as 'success' | 'cancel' | null
+  const pending = r?.status === 'pending_payment'
+
+  // Back from Stripe (or the app came back to the foreground while unpaid): ask the
+  // server to check the payment now instead of waiting for the webhook.
+  const sync = useSyncPayment()
+  const syncPayment = sync.mutate
+  useEffect(() => {
+    if (!id || !pending) return
+    if (paymentReturn === 'success') syncPayment(id)
+    const onVisible = () => document.visibilityState === 'visible' && syncPayment(id)
+    document.addEventListener('visibilitychange', onVisible)
+    // iOS/Android: the in-app payment browser was closed.
+    const stopListening = onCheckoutClosed(() => syncPayment(id))
+    return () => {
+      document.removeEventListener('visibilitychange', onVisible)
+      stopListening()
+    }
+  }, [id, pending, paymentReturn, syncPayment])
+  // Drop ?payment=success once confirmed, so a reload doesn't show it again.
+  useEffect(() => {
+    if (paymentReturn === 'success' && r && !pending) setSearch({}, { replace: true, state: { justReserved: r.status === 'confirmed' } })
+  }, [paymentReturn, r, pending, setSearch])
 
   // When the shop scans the code, polling flips the status to "collected":
   // refresh lists so history and profile stats include the new pickup, and
@@ -59,6 +130,18 @@ function Details() {
 
   return (
     <div className="mx-auto max-w-2xl space-y-4">
+      {pending && (
+        <PaymentPending
+          reservation={r}
+          checking={sync.isPending || (paymentReturn === 'success' && sync.isIdle)}
+          interrupted={paymentReturn === 'cancel'}
+        />
+      )}
+      {r.status === 'cancelled' && r.payment.status === 'refunded' && (
+        <div role="status" className="rounded-2xl bg-muted p-4 text-sm font-semibold">
+          {t('pay.refunded')}
+        </div>
+      )}
       {justReserved && r.status === 'confirmed' && (
         <div role="status" className="flex items-center gap-3 rounded-2xl bg-success/12 p-4 font-semibold text-success">
           <CheckCircle2 className="size-6 shrink-0" />
@@ -112,7 +195,7 @@ function Details() {
           <StatusBadge status={r.status} />
         </div>
 
-        {active && (
+        {active && !pending && (
           <div className="mx-5 mb-5 rounded-2xl border-2 border-dashed border-primary/30 bg-secondary/60 p-5 text-center">
             <div className="mx-auto w-fit rounded-2xl bg-white p-3 shadow-sm">
               <QRCodeSVG value={pickupQrValue(r.id, r.code)} size={184} level="M" marginSize={0} fgColor="#0f3d2e" title={r.code} />
@@ -171,7 +254,7 @@ function Details() {
             </div>
           )}
           <div className="flex items-center justify-between px-5 py-4">
-            <dt className="text-muted-foreground">{t(`reservations.payment.${r.payment.status}`)}</dt>
+            <dt className="text-muted-foreground">{paymentLabel(r)}</dt>
             <dd className="text-right">
               <span className="block text-xs text-muted-foreground line-through">{formatMoney(r.originalUnitPriceMinor * r.quantity, r.currency)}</span>
               {!!r.discountMinor && (
@@ -185,7 +268,7 @@ function Details() {
                 </span>
               )}
               <span className="text-lg font-extrabold">
-                {t('reservations.total')}: {formatMoney(r.amountDueMinor ?? r.totalMinor, r.currency)}
+                {t('reservations.total')}: {formatMoney(r.payment.method === 'online' ? (r.payment.amountMinor ?? r.totalMinor + (r.delivery?.feeMinor ?? 0)) : r.amountDueMinor, r.currency)}
               </span>
             </dd>
           </div>
@@ -193,7 +276,7 @@ function Details() {
       </Card>
 
       {r.status === 'collected' && <ReviewForm reservation={r} />}
-      {active && <ShareWithFriend reservationId={r.id} />}
+      {active && !pending && <ShareWithFriend reservationId={r.id} />}
       <Link to={`/support?reservation=${r.id}`} className="block text-center text-sm font-semibold text-muted-foreground underline">
         {t('profile.support')}
       </Link>

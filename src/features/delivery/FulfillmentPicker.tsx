@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { Geolocation } from '@capacitor/geolocation'
 import { CheckCircle2, Loader2, LocateFixed, Search, Store, Truck } from 'lucide-react'
 import type { BusinessSummary, DeliverySettings, GeoPoint } from '@/api/types'
 import { Button } from '@/components/ui/button'
@@ -10,11 +11,10 @@ import { reverseGeocode, searchPlace } from '@/lib/route'
 import { cn } from '@/lib/utils'
 import { deliveryFee, savedTarget, type DeliveryTarget } from './delivery'
 
-const devicePosition = () =>
-  new Promise<GeoPoint>((resolve, reject) => {
-    if (!('geolocation' in navigator)) return reject(new Error('unsupported'))
-    navigator.geolocation.getCurrentPosition((p) => resolve({ lat: p.coords.latitude, lng: p.coords.longitude }), reject, { enableHighAccuracy: true, timeout: 15_000 })
-  })
+const devicePosition = async (): Promise<GeoPoint> => {
+  const pos = await Geolocation.getCurrentPosition({ enableHighAccuracy: true, timeout: 15_000 })
+  return { lat: pos.coords.latitude, lng: pos.coords.longitude }
+}
 
 /**
  * "Preuzimanje u lokalu" or "Dostava" (when the location delivers), and for

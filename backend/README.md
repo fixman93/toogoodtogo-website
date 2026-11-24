@@ -112,6 +112,36 @@ The reservation code lives in `src/services/reservation.service.ts`.
   payment provider's webhook, and release stock when the hold expires. The
   cancellation path already marks where refunds belong.
 
+## Online payment (Stripe)
+
+Customers **prepay bags online** (Stripe Checkout) at every location by default.
+Paying in the shop is an exception that only a super admin (role `admin`) can
+approve: Admin → Lokacije → "Odobri plaćanje u lokalu"
+(`PATCH /api/admin/businesses/:id/pay-at-pickup`). The partner is notified and
+the change is written to the audit log.
+
+Flow:
+
+1. `POST /reservations` at an online location holds the bags (`pending_payment`)
+   and returns `payment.checkoutUrl` (Stripe-hosted page). Nothing is announced yet.
+2. Paid → webhook `checkout.session.completed` (or `POST /reservations/:id/payment/sync`
+   when the customer returns) → `confirmed`, ticket e-mail and "new order" to the partner.
+3. Not paid within `PAYMENT_HOLD_MINUTES` → the payment page is closed and the bags go
+   back on sale (webhook `checkout.session.expired` or the 5-minute job).
+4. Cancelled after paying (customer before the cutoff, or the partner) → full refund.
+5. The monthly statement subtracts online-paid amounts (bags + delivery) from what the
+   partner owes, so a negative balance = the platform pays the partner.
+
+The Stripe account is shared with other company apps: everything carries
+`metadata.app = STRIPE_APP`, and the webhook ignores other apps' events. Give this
+app its own webhook endpoint `https://<api>/api/stripe/webhook` with
+`checkout.session.completed`, `checkout.session.async_payment_succeeded`,
+`checkout.session.async_payment_failed`, `checkout.session.expired`, `charge.refunded`.
+
+Local testing: `stripe listen --forward-to localhost:4000/api/stripe/webhook`, put the
+printed `whsec_...` in `STRIPE_WEBHOOK_SECRET`, pay with `4242 4242 4242 4242`
+(3-D Secure: `4000 0025 0000 3155`, declined: `4000 0000 0000 0002`).
+
 ## API
 
 Base path: `/api`. Requests and responses are JSON.

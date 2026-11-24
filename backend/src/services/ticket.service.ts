@@ -23,7 +23,7 @@ export function pickupWindow(start: Date, end: Date, timeZone: string) {
   return `${day.charAt(0).toUpperCase()}${day.slice(1)}, ${time(start)}–${time(end)}`
 }
 
-type Ticket = Pick<IReservation, 'code' | 'quantity' | 'offerTitle' | 'totalMinor' | 'discountMinor' | 'currency' | 'pickupStart' | 'pickupEnd' | 'timezone' | 'shareToken' | 'delivery'> & { id: string }
+type Ticket = Pick<IReservation, 'code' | 'quantity' | 'offerTitle' | 'totalMinor' | 'discountMinor' | 'currency' | 'pickupStart' | 'pickupEnd' | 'timezone' | 'shareToken' | 'delivery'> & { id: string; payment?: Pick<IReservation['payment'], 'method' | 'status'> }
 type Shop = Pick<IBusiness, 'name' | 'address' | 'collectionInstructions'>
 
 /** Never throws (sendMail doesn't, and QR generation failures are logged). */
@@ -38,6 +38,8 @@ export async function sendReservationTicket(to: string, reservation: Ticket, bus
     })
     const address = [business.address.street, business.address.city].filter(Boolean).join(', ')
     const delivery = reservation.delivery
+    // Prepaid by card (Stripe): nothing to pay at the counter / to the courier.
+    const paidOnline = reservation.payment?.method === 'online' && reservation.payment.status === 'paid'
     const window = pickupWindow(reservation.pickupStart, reservation.pickupEnd, reservation.timezone)
     const details: [string, string][] = delivery
       ? [
@@ -46,14 +48,16 @@ export async function sendReservationTicket(to: string, reservation: Ticket, bus
           ['Dostava', window],
           ['Ponuda', `${reservation.quantity} × ${reservation.offerTitle}`],
           ['Cena dostave', money(delivery.feeMinor, reservation.currency)],
-          ['Plaćaš dostavljaču', money(reservation.totalMinor + delivery.feeMinor, reservation.currency)],
+          paidOnline
+            ? ['Plaćeno onlajn', money(reservation.totalMinor + delivery.feeMinor, reservation.currency)]
+            : ['Plaćaš dostavljaču', money(reservation.totalMinor + delivery.feeMinor, reservation.currency)],
         ]
       : [
           ['Lokal', business.name],
           ['Adresa', address],
           ['Preuzimanje', window],
           ['Ponuda', `${reservation.quantity} × ${reservation.offerTitle}`],
-          ['Plaćaš u lokalu', money(reservation.totalMinor, reservation.currency)],
+          paidOnline ? ['Plaćeno onlajn', money(reservation.totalMinor, reservation.currency)] : ['Plaćaš u lokalu', money(reservation.totalMinor, reservation.currency)],
         ]
     if (reservation.discountMinor > 0) details.push(['Popust (promo kod)', `−${money(reservation.discountMinor, reservation.currency)}`])
     const body = [
@@ -65,7 +69,7 @@ export async function sendReservationTicket(to: string, reservation: Ticket, bus
     ].join('\n')
     await sendMail(
       to,
-      `Rezervisano · ${reservation.code} · ${business.name}`,
+      `${paidOnline ? 'Plaćeno i rezervisano' : 'Rezervisano'} · ${reservation.code} · ${business.name}`,
       body,
       reservation.shareToken ? `/pickup/${reservation.shareToken}` : `/reservations/${reservation.id}`,
       'Otvori QR kod',

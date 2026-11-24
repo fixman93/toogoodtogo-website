@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
-import { AlertTriangle, ArrowLeft, Bell, BellRing, Clock, CalendarClock, Gift, Info, Loader2, MapPin, Minus, PackageOpen, Plus, ShoppingBag, Star } from 'lucide-react'
+import { AlertTriangle, ArrowLeft, Bell, BellRing, Clock, CalendarClock, CreditCard, Gift, Info, Loader2, MapPin, Minus, PackageOpen, Plus, ShoppingBag, Star } from 'lucide-react'
 import { ApiError } from '@/api/client'
 import type { Offer } from '@/api/types'
 import { SafeImage } from '@/components/common/SafeImage'
@@ -25,6 +25,7 @@ import { useBusiness, useCheckPromotion, useCreateReservation, useOffer, useTogg
 import { t } from '@/i18n'
 import { discountPercent, formatDistance, formatMoney, formatPickupWindow, formatRating } from '@/lib/format'
 import { distanceMeters } from '@/lib/geo'
+import { openCheckout, paymentClient } from '@/lib/payment'
 
 function ReservePanel({ offer }: { offer: Offer }) {
   const { user } = useAuth()
@@ -43,6 +44,9 @@ function ReservePanel({ offer }: { offer: Offer }) {
     )
   const reserve = useCreateReservation()
   const [confirming, setConfirming] = useState(false)
+  // Online prepayment unless the platform approved paying in the shop for this location.
+  const online = offer.business.paymentMode !== 'pay_at_pickup'
+  const [redirecting, setRedirecting] = useState(false)
   const delivery = offer.business.delivery?.enabled ? offer.business.delivery : null
   const [mode, setMode] = useState<'pickup' | 'delivery'>('pickup')
   const [target, setTarget] = useState<DeliveryTarget | null>(null)
@@ -70,6 +74,7 @@ function ReservePanel({ offer }: { offer: Offer }) {
         offerId: offer.id,
         quantity,
         promoCode: applied?.code,
+        client: paymentClient(),
         ...(mode === 'delivery' && target
           ? { fulfillment: 'delivery' as const, delivery: { address: target.address, lat: target.point.lat, lng: target.point.lng, note: target.note || undefined } }
           : {}),
@@ -78,6 +83,12 @@ function ReservePanel({ offer }: { offer: Offer }) {
         onSuccess: (reservation) => {
           if (mode === 'delivery' && target) rememberTarget(target)
           navigate(`/reservations/${reservation.id}`, { state: { justReserved: true } })
+          // Bags are held; pay on Stripe's page (in the iOS/Android app: an in-app
+          // browser that returns to the reservation via foodnesi://).
+          if (reservation.status === 'pending_payment' && reservation.payment.checkoutUrl) {
+            setRedirecting(true)
+            void openCheckout(reservation.payment.checkoutUrl).finally(() => setRedirecting(false))
+          }
         },
       },
     )
@@ -153,9 +164,9 @@ function ReservePanel({ offer }: { offer: Offer }) {
             <Button variant="outline" className="flex-1" onClick={() => setConfirming(false)}>
               {t('common.cancel')}
             </Button>
-            <Button className="flex-1" disabled={reserve.isPending} onClick={submit}>
-              {reserve.isPending && <Loader2 className="animate-spin" />}
-              {t(mode === 'delivery' ? 'delivery.orderFor' : 'offer.reserveFor', { price: formatMoney(subtotal + fee, offer.currency) })}
+            <Button className="flex-1" disabled={reserve.isPending || redirecting} onClick={submit}>
+              {(reserve.isPending || redirecting) && <Loader2 className="animate-spin" />}
+              {t(online ? 'offer.payFor' : mode === 'delivery' ? 'delivery.orderFor' : 'offer.reserveFor', { price: formatMoney(subtotal + fee, offer.currency) })}
             </Button>
           </div>
         </Card>
@@ -171,9 +182,15 @@ function ReservePanel({ offer }: { offer: Offer }) {
             : limitReached
               ? t('offer.limitReached')
               : user
-              ? t(mode === 'delivery' ? 'delivery.orderFor' : 'offer.reserveFor', { price: formatMoney(subtotal + fee, offer.currency) })
+              ? t(online ? 'offer.payFor' : mode === 'delivery' ? 'delivery.orderFor' : 'offer.reserveFor', { price: formatMoney(subtotal + fee, offer.currency) })
               : t('offer.loginToReserve')}
         </Button>
+      )}
+      {!soldOut && (
+        <p className="flex items-start justify-center gap-1.5 text-center text-xs font-medium text-muted-foreground">
+          <CreditCard className="mt-0.5 size-3.5 shrink-0" />
+          {redirecting ? t('offer.openingPayment') : t(online ? 'offer.payOnlineNote' : 'offer.payAtShopNote')}
+        </p>
       )}
       {!soldOut && (
         <p className="flex items-start justify-center gap-1.5 text-center text-xs text-muted-foreground">

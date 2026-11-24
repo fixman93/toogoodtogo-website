@@ -206,6 +206,16 @@ export function useCreateReservation() {
   })
 }
 
+/** Customer is back from Stripe: ask the server to check the payment now. */
+export function useSyncPayment() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: reservationsApi.syncPayment,
+    onSuccess: (reservation) => patchReservation(queryClient, reservation),
+    onSettled: () => refresh(queryClient, RESERVATION_VIEWS),
+  })
+}
+
 export function useCancelReservation() {
   const queryClient = useQueryClient()
   return useMutation({
@@ -664,6 +674,14 @@ export function usePartnerModeration() {
     resolve: useMutation({ mutationFn: adminApi.resolveWarning, onSettled }),
     remove: useMutation({ mutationFn: (v: { id: string; reason: string }) => adminApi.deletePartner(v.id, v.reason), onSettled }),
   }
+}
+
+export function useSetPayAtPickup() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ businessId, allowed, note }: { businessId: string; allowed: boolean; note?: string }) => adminApi.setPayAtPickup(businessId, { allowed, note }),
+    onSettled: () => refresh(queryClient, [['admin', 'businesses'], ...CATALOG_VIEWS]),
+  })
 }
 
 export function useSetCommission() {

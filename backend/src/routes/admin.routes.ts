@@ -1,7 +1,7 @@
 import { Router } from 'express'
 import * as c from '../controllers/admin.controller.js'
 import { adminTickets } from '../controllers/support.controller.js'
-import { authenticate, requirePermission } from '../middleware/auth.js'
+import { authenticate, requirePermission, requireRole } from '../middleware/auth.js'
 
 /** Platform administration — each route requires its own permission (config/permissions). */
 export const adminRoutes = Router()
@@ -44,6 +44,8 @@ adminRoutes.get('/disputes', requirePermission('integrity.view'), c.listDisputes
 adminRoutes.get('/integrity/alerts', requirePermission('integrity.view'), c.integrityAlerts)
 adminRoutes.patch('/disputes/:id', requirePermission('partners.manage'), c.resolveDispute)
 adminRoutes.patch('/businesses/:id/commission', requirePermission('finance.view'), c.setCommission)
+// Online prepayment is the default; paying in the shop is an exception only the super admin approves.
+adminRoutes.patch('/businesses/:id/pay-at-pickup', requireRole('admin'), c.setPayAtPickup)
 adminRoutes.get('/donations', requirePermission('donations.view'), c.listDonations)
 // Foodnesi Rewards: program config, catalog, and redemption/fulfillment oversight.
 adminRoutes.get('/rewards/config', requirePermission('rewards.manage'), c.getLoyaltyConfig)

@@ -102,7 +102,7 @@ function OrderTile({ r, fresh }: { r: Reservation; fresh: boolean }) {
         </p>
         <p className="mt-1 flex items-center gap-1.5 text-sm text-muted-foreground">
           <Clock className="size-4" />
-          {formatTime(r.pickupStart, r.timezone)}–{formatTime(r.pickupEnd, r.timezone)} · <strong className="text-foreground">{formatMoney(r.amountDueMinor ?? r.totalMinor, r.currency)}</strong>
+          {formatTime(r.pickupStart, r.timezone)}–{formatTime(r.pickupEnd, r.timezone)} · <strong className="text-foreground">{r.payment.method === 'online' ? t('business.paidOnline') : formatMoney(r.amountDueMinor ?? r.totalMinor, r.currency)}</strong>
         </p>
         {r.delivery && <p className="mt-1 truncate text-sm">{r.delivery.address}</p>}
       </div>

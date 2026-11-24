@@ -1,5 +1,6 @@
 import { Suspense, useEffect, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router'
+import { Geolocation } from '@capacitor/geolocation'
 import { ArrowLeft, DoorOpen, Bike, CheckCircle2, Clock, ExternalLink, Loader2, MapPin, Navigation, Phone, ScanLine, Truck } from 'lucide-react'
 import { ApiError } from '@/api/client'
 import { reservationsApi } from '@/api/services'
@@ -36,10 +37,9 @@ function useCourierGps(reservationId: string, active: boolean) {
   const [position, setPosition] = useState<GeoPoint | null>(null)
   const [sharing, setSharing] = useState<Sharing>('off')
   const lastSent = useRef<{ at: number; point: GeoPoint } | null>(null)
-  const supported = 'geolocation' in navigator
 
   useEffect(() => {
-    if (!active || !supported) return
+    if (!active) return
     let stopped = false
     // Keep the screen on (the browser stops GPS when the phone locks).
     let wakeLock: { release: () => Promise<void> } | null = null
@@ -54,32 +54,33 @@ function useCourierGps(reservationId: string, active: boolean) {
     const onVisible = () => document.visibilityState === 'visible' && void lockScreen()
     document.addEventListener('visibilitychange', onVisible)
 
-    const watch = navigator.geolocation.watchPosition(
-      (pos) => {
-        if (stopped) return
-        const point = { lat: pos.coords.latitude, lng: pos.coords.longitude }
-        setPosition(point)
-        setSharing((s) => (s === 'taken_over' ? s : 'on'))
-        const last = lastSent.current
-        if (last && Date.now() - last.at < SEND_EVERY_MS && distanceMeters(last.point, point) < SEND_AFTER_M) return
-        lastSent.current = { at: Date.now(), point }
-        reservationsApi.courierLocation(reservationId, { ...point, heading: pos.coords.heading }).catch((error: unknown) => {
-          // Delivered, cancelled or a colleague took it over: stop sending.
-          if (error instanceof ApiError && error.status === 409) setSharing('taken_over')
-        })
-      },
-      () => setSharing('denied'),
-      { enableHighAccuracy: true, maximumAge: 3_000, timeout: 20_000 },
-    )
+    let watchId: string | undefined
+    void Geolocation.watchPosition({ enableHighAccuracy: true, maximumAge: 3_000, timeout: 20_000 }, (pos, error) => {
+      if (stopped) return
+      if (error || !pos) {
+        setSharing('denied')
+        return
+      }
+      const point = { lat: pos.coords.latitude, lng: pos.coords.longitude }
+      setPosition(point)
+      setSharing((s) => (s === 'taken_over' ? s : 'on'))
+      const last = lastSent.current
+      if (last && Date.now() - last.at < SEND_EVERY_MS && distanceMeters(last.point, point) < SEND_AFTER_M) return
+      lastSent.current = { at: Date.now(), point }
+      reservationsApi.courierLocation(reservationId, { ...point, heading: pos.coords.heading }).catch((err: unknown) => {
+        // Delivered, cancelled or a colleague took it over: stop sending.
+        if (err instanceof ApiError && err.status === 409) setSharing('taken_over')
+      })
+    }).then((id) => (stopped ? void Geolocation.clearWatch({ id }) : (watchId = id)))
     return () => {
       stopped = true
-      navigator.geolocation.clearWatch(watch)
+      if (watchId) void Geolocation.clearWatch({ id: watchId })
       document.removeEventListener('visibilitychange', onVisible)
       void wakeLock?.release().catch(() => undefined)
     }
-  }, [reservationId, active, supported])
+  }, [reservationId, active])
 
-  return { position, sharing: supported ? sharing : ('denied' as Sharing) }
+  return { position, sharing }
 }
 
 function Courier({ r }: { r: Reservation }) {
@@ -121,10 +122,10 @@ function Courier({ r }: { r: Reservation }) {
         <div className="space-y-2 p-5">
           <p className="flex items-center justify-between gap-2">
             <span className="font-mono text-lg font-bold text-primary">{r.code}</span>
-            <span className="text-lg font-extrabold">{formatMoney(r.amountDueMinor, r.currency)}</span>
+            <span className="text-lg font-extrabold">{r.payment.method === 'online' ? t('business.paidOnline') : formatMoney(r.amountDueMinor, r.currency)}</span>
           </p>
           <p className="text-sm text-muted-foreground">
-            {r.quantity} × {r.offer.title} · {t('courier.collect', { amount: formatMoney(r.amountDueMinor, r.currency) })}
+            {r.quantity} × {r.offer.title}{r.payment.method === 'online' ? '' : ` · ${t('courier.collect', { amount: formatMoney(r.amountDueMinor, r.currency) })}`}
           </p>
           <p className="flex items-start gap-2 font-semibold">
             <MapPin className="mt-0.5 size-4 shrink-0 text-primary" />

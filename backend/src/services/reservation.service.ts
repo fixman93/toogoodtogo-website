@@ -13,6 +13,7 @@ import {
   RewardRedemption,
   User,
   effectivePriceMinor,
+  paymentModeOf,
   type IBusiness,
   type IReservation,
   type CollectedVia,
@@ -39,6 +40,7 @@ const WELCOME_CODE = 'PREPORUKA'
 import { dispatchReservationEvent } from './integration.service.js'
 import { quantityHeldBy } from './offer.service.js'
 import { notifyIfAvailable } from './waitlist.service.js'
+import * as payments from './payment.service.js'
 
 const market = () => getMarket(env.DEFAULT_MARKET)
 type BusinessWithId = IBusiness & { _id: Types.ObjectId }
@@ -49,6 +51,8 @@ const isActive = (r: IReservation) => ACTIVE_RESERVATION_STATUSES.includes(r.sta
 /** Customers can cancel until the market's cutoff before pickup; the business any time while active. */
 function canCancel(r: IReservation, actor: Actor, business: BusinessWithId) {
   if (!isActive(r)) return false
+  // An unpaid hold can always be dropped by the customer (bags go back on sale).
+  if (r.status === 'pending_payment' && r.user.toString() === actor.id) return true
   const isStaff = worksAt(business, actor)
   if (isStaff) return true
   // The courier is already on the way.
@@ -75,7 +79,7 @@ export async function toDto(reservations: ReservationWithId[], actor: Actor) {
   return reservations.map((r) => {
     const business = businesses.get(r.business.toString())!
     const customer = isStaffFor(business) ? customers.get(r.user.toString()) : undefined
-    return { ...serializeReservation(r, business, canCancel(r, actor, business), customer), reviewed: reviewed.has(r._id.toString()) }
+    return { ...serializeReservation(r, business, canCancel(r, actor, business), customer, r.user.toString() === actor.id), reviewed: reviewed.has(r._id.toString()) }
   })
 }
 
@@ -148,6 +152,11 @@ export async function create(input: CreateReservationInput, actor: Actor) {
   const delivery = input.fulfillment === 'delivery' ? await deliveryFor(offerId, input.delivery) : null
   // Invited by a friend: first bag discounted by the platform (unless a promo code is used).
   const welcomePercent = input.promoCode ? null : await welcomeDiscountPercent(actor.id)
+  // Customers prepay online unless the platform approved paying in the shop for this location.
+  const offerRef = await Offer.findById(offerId).select('business').lean()
+  const seller = offerRef && (await Business.findById(offerRef.business).select('payAtPickup').lean())
+  const prepaid = !seller || paymentModeOf(seller) === 'online'
+  const holdUntil = () => new Date(Date.now() + env.PAYMENT_HOLD_MINUTES * 60_000)
 
   const reservation = await runAtomically(async (session, onRollback) => {
     // The limit is per customer: earlier reservations of this offer count too.
@@ -202,6 +211,14 @@ export async function create(input: CreateReservationInput, actor: Actor) {
             ? promotions.discountFor({ discountType: 'percent', value: welcomePercent }, subtotal)
             : 0
 
+    const totalMinor = subtotal - discountMinor
+    // Free from a threshold (on the bags' price after discount).
+    const deliveryFeeMinor = delivery ? (delivery.freeFromMinor != null && totalMinor >= delivery.freeFromMinor ? 0 : delivery.feeMinor) : 0
+    // Nothing to pay (e.g. a free reward bag) → confirmed right away, also at prepaid locations.
+    const payNow = prepaid && totalMinor + deliveryFeeMinor > 0
+    // Rolls the stock back right away when Stripe isn't set up.
+    if (payNow) payments.assertPaymentsAvailable()
+
     const [created] = await Reservation.create(
       [
         {
@@ -212,7 +229,7 @@ export async function create(input: CreateReservationInput, actor: Actor) {
           quantity,
           unitPriceMinor: unitPrice,
           originalUnitPriceMinor: offer.originalPriceMinor,
-          totalMinor: subtotal - discountMinor,
+          totalMinor,
           discountMinor,
           fulfillment: delivery ? 'delivery' : 'pickup',
           ...(delivery
@@ -221,8 +238,7 @@ export async function create(input: CreateReservationInput, actor: Actor) {
                   address: delivery.address,
                   location: delivery.location,
                   note: delivery.note,
-                  // Free from a threshold (on the bags' price after discount).
-                  feeMinor: delivery.freeFromMinor != null && subtotal - discountMinor >= delivery.freeFromMinor ? 0 : delivery.feeMinor,
+                  feeMinor: deliveryFeeMinor,
                   distanceMeters: delivery.distanceMeters,
                   stage: delivery.stage,
                 },
@@ -243,10 +259,11 @@ export async function create(input: CreateReservationInput, actor: Actor) {
           timezone: offer.timezone,
           // Secret link to the pickup pass (used in the confirmation e-mail and "send to a friend").
           shareToken: randomBytes(18).toString('base64url'),
-          // Payments are not integrated yet: confirm immediately, pay at pickup.
-          // Online payments will create `pending_payment` + payment.holdExpiresAt instead.
-          status: 'confirmed',
-          payment: { status: 'not_required', method: 'pay_at_pickup' },
+          // Prepaid: the bags are held until Stripe confirms the payment (webhook / return sync).
+          status: payNow ? 'pending_payment' : 'confirmed',
+          payment: payNow
+            ? { status: 'pending', method: 'online', provider: 'stripe', amountMinor: totalMinor + deliveryFeeMinor, holdExpiresAt: holdUntil() }
+            : { status: 'not_required', method: prepaid ? 'online' : 'pay_at_pickup' },
         },
       ],
       { session },
@@ -257,22 +274,54 @@ export async function create(input: CreateReservationInput, actor: Actor) {
     return created
   })
 
+  if (reservation.status === 'pending_payment') {
+    await startCheckout(reservation, input.client)
+    const [dto] = await toDto([reservation.toObject()], actor)
+    return dto
+  }
   const [dto] = await toDto([reservation.toObject()], actor)
+  await announce(reservation)
+  return dto
+}
+
+/** Opens the Stripe payment page for a held reservation; if Stripe fails, the bags go back on sale. */
+async function startCheckout(reservation: ReservationDoc, client: 'web' | 'app' = 'web') {
+  const business = await Business.findById(reservation.business).select('name').lean()
+  const customer = await User.findById(reservation.user).select('email').lean()
+  try {
+    // Stripe needs ≥ 30 min; the hold ends with the payment page.
+    const expiresAt = new Date(Math.max(Date.now() + 30 * 60_000 + 30_000, Date.now() + env.PAYMENT_HOLD_MINUTES * 60_000))
+    const session = await payments.createCheckout(
+      { ...reservation.toObject(), id: reservation.id as string },
+      { businessName: business?.name ?? '', email: customer?.email, expiresAt, client },
+    )
+    reservation.set({ 'payment.providerReference': session.id, 'payment.checkoutUrl': session.url ?? undefined, 'payment.holdExpiresAt': expiresAt })
+    await reservation.save()
+  } catch (error) {
+    console.error('Stripe checkout failed', error)
+    await releaseUnpaid(reservation._id, 'failed')
+    throw new ApiError(502, 'PAYMENT_START_FAILED', 'Plaćanje trenutno ne može da se pokrene. Pokušaj ponovo za par minuta.')
+  }
+}
+
+/** Confirmation to the customer (push + ticket e-mail) and "new order" to the location's staff. */
+async function announce(reservation: ReservationDoc) {
   const business = await Business.findById(reservation.business).select('owner name address collectionInstructions').lean()
   void dispatchReservationEvent('reservation.created', reservation)
+  const paidOnline = reservation.payment.status === 'paid'
   // In-app + push; the e-mail is the ticket with the QR code (always sent — it's the customer's pass).
   void notify(
-    [actor.id],
+    [reservation.user],
     {
       type: 'reservation_confirmed',
-      title: `Rezervisano · ${reservation.code}`,
+      title: `${paidOnline ? 'Plaćeno i rezervisano' : 'Rezervisano'} · ${reservation.code}`,
       body: `${reservation.quantity} × ${reservation.offerTitle}${business ? ` (${business.name})` : ''}. ${reservation.delivery ? 'Dostava na tvoju adresu – pokaži QR kod dostavljaču.' : 'Pokaži QR kod na kasi.'}`,
       link: `/reservations/${reservation.id}`,
     },
     { email: false },
   )
   if (business) {
-    const customer = await User.findById(actor.id).select('email').lean()
+    const customer = await User.findById(reservation.user).select('email').lean()
     if (customer) void sendReservationTicket(customer.email, { ...reservation.toObject(), id: reservation.id }, business)
     // The owner and everyone working at this location (the phone at the counter).
     const staff = await User.find({ staffOf: business._id, deletedAt: null }).select('_id').lean()
@@ -282,13 +331,129 @@ export async function create(input: CreateReservationInput, actor: Actor) {
       {
         type: 'reservation_new',
         title: `${reservation.delivery ? 'Nova dostava' : 'Nova rezervacija'} · ${reservation.code}`,
-        body: `${reservation.quantity} × ${reservation.offerTitle} (${business.name})${reservation.delivery ? ` → ${reservation.delivery.address}` : ''}`,
+        body: `${reservation.quantity} × ${reservation.offerTitle} (${business.name})${reservation.delivery ? ` → ${reservation.delivery.address}` : ''}${paidOnline ? ' · plaćeno online' : ''}`,
         link: '/business/orders',
       },
       { email: 'fallback' },
     )
   }
-  return dto
+}
+
+// ---------------------------------------------------------------------------
+// Online prepayment (Stripe). The webhook and the customer's return from the
+// payment page both end here; every step is status-guarded, so running twice is harmless.
+
+/**
+ * Stripe says the payment page was paid: hold → confirmed. If the hold was
+ * already released (cancelled/expired), the money is refunded instead.
+ */
+export async function confirmPayment(reservationId: string, sessionId: string, paymentIntentId: string | undefined) {
+  const updated = await Reservation.findOneAndUpdate(
+    { _id: reservationId, status: 'pending_payment', 'payment.providerReference': sessionId },
+    { $set: { status: 'confirmed', 'payment.status': 'paid', 'payment.paidAt': new Date(), 'payment.paymentIntentId': paymentIntentId }, $unset: { 'payment.checkoutUrl': 1 } },
+    { new: true },
+  )
+  if (updated) {
+    await announce(updated)
+    return updated
+  }
+  const current = await Reservation.findOne({ _id: reservationId, 'payment.providerReference': sessionId })
+  // Paid after the bags were released: give the money back.
+  if (current && current.status === 'cancelled' && current.payment.method === 'online' && !['paid', 'refunded'].includes(current.payment.status)) {
+    current.set({ 'payment.status': 'paid', 'payment.paidAt': new Date(), 'payment.paymentIntentId': paymentIntentId })
+    await current.save()
+    await refundOnline(current, 'paid_after_release')
+    void notify([current.user], {
+      type: 'reservation_cancelled',
+      title: `Uplata vraćena · ${current.code}`,
+      body: `Plaćanje je stiglo nakon što je rezervacija istekla, pa ti je novac vraćen na karticu. ${current.offerTitle}.`,
+      link: `/reservations/${current.id}`,
+    }, { email: 'fallback' })
+  }
+  return current
+}
+
+/** Unpaid hold ends (time ran out, payment page abandoned, or Stripe failed): bags back on sale. */
+export async function releaseUnpaid(reservationId: Types.ObjectId | string, reason: 'expired' | 'failed' | 'customer') {
+  const released = await runAtomically(async (session, onRollback) => {
+    const updated = await Reservation.findOneAndUpdate(
+      { _id: reservationId, status: 'pending_payment' },
+      {
+        $set: { status: 'cancelled', cancelledAt: new Date(), cancelledBy: reason === 'customer' ? 'customer' : 'system', 'payment.status': 'failed' },
+        $unset: { 'payment.checkoutUrl': 1 },
+      },
+      { new: true, session },
+    )
+    if (!updated) return null
+    onRollback(() => Reservation.updateOne({ _id: reservationId }, { $set: { status: 'pending_payment', 'payment.status': 'pending' }, $unset: { cancelledAt: 1, cancelledBy: 1 } }))
+    await Offer.updateOne({ _id: updated.offer }, { $inc: { quantityAvailable: updated.quantity, reservedCount: -updated.quantity } }, { session })
+    if (updated.promotion) await promotions.release(updated.promotion, session)
+    // A free-bag reward used on an unpaid order can be used again.
+    await RewardRedemption.updateOne({ reservation: updated._id, status: 'redeemed' }, { $set: { status: 'unlocked' }, $unset: { redeemedAt: 1, reservation: 1 } }, { session })
+    return updated
+  })
+  if (released) void notifyIfAvailable(released.offer)
+  return released
+}
+
+/**
+ * Before releasing a hold, close its payment page. If the customer paid in the
+ * meantime, the reservation is confirmed instead. Returns true when released.
+ */
+async function closeOrConfirm(r: ReservationDoc | ReservationWithId, reason: 'expired' | 'customer') {
+  const sessionId = r.payment.providerReference
+  if (sessionId) {
+    const session = await payments.closeCheckout(sessionId)
+    if (session.status === 'complete' && session.payment_status !== 'unpaid') {
+      await confirmPayment(r._id.toString(), sessionId, payments.paymentIntentId(session))
+      return false
+    }
+  }
+  return !!(await releaseUnpaid(r._id, reason))
+}
+
+/** Customer is back from the payment page: ask Stripe directly (the webhook may be a few seconds late). */
+export async function syncPayment(id: string, actor: Actor) {
+  const reservation = await Reservation.findOne({ _id: id, user: actor.id })
+  if (!reservation) throw ApiError.notFound('Rezervacija nije pronađena.')
+  const sessionId = reservation.payment.providerReference
+  if (reservation.status === 'pending_payment' && sessionId) {
+    const session = await payments.retrieveCheckout(sessionId)
+    if (session.status === 'complete' && session.payment_status === 'paid') await confirmPayment(reservation.id, sessionId, payments.paymentIntentId(session))
+    else if (session.status === 'expired') await releaseUnpaid(reservation._id, 'expired')
+  }
+  return get(id, actor)
+}
+
+/** Refunds an online payment in full; failures are reported to the platform team (refund by hand in Stripe). */
+async function refundOnline(r: ReservationDoc, reason: string) {
+  if (r.payment.method !== 'online' || r.payment.status !== 'paid') return
+  try {
+    const refund = await payments.refund({ id: r.id as string, payment: r.payment }, reason)
+    await Reservation.updateOne({ _id: r._id, 'payment.status': 'paid' }, { $set: { 'payment.status': 'refunded', 'payment.refundedAt': new Date(), 'payment.refundId': refund.id } })
+    r.set({ 'payment.status': 'refunded', 'payment.refundedAt': new Date(), 'payment.refundId': refund.id })
+  } catch (error) {
+    console.error(`Refund failed for ${r.code}`, error)
+    const team = await User.find({ role: { $in: ['admin', 'finance'] }, deletedAt: null }).select('_id').lean()
+    void notify(
+      team.map((u) => u._id),
+      {
+        type: 'integrity_alert',
+        title: `Povrat novca nije uspeo · ${r.code}`,
+        body: `Vrati ${(((r.payment.amountMinor ?? r.totalMinor) / 100).toFixed(2))} ${r.currency} ručno u Stripe-u (rezervacija ${r.id}).`,
+        link: '/admin?tab=reservations',
+      },
+      { email: true },
+    )
+  }
+}
+
+/** Stripe refunded the payment (e.g. from the Stripe Dashboard): mirror it. */
+export async function markRefunded(paymentIntentId: string, refundId?: string) {
+  await Reservation.updateOne(
+    { 'payment.paymentIntentId': paymentIntentId, 'payment.status': 'paid' },
+    { $set: { 'payment.status': 'refunded', 'payment.refundedAt': new Date(), ...(refundId ? { 'payment.refundId': refundId } : {}) } },
+  )
 }
 
 export async function list(query: ReservationListQuery, actor: Actor) {
@@ -333,7 +498,15 @@ export async function get(id: string, actor: Actor) {
 }
 
 export async function cancel(id: string, actor: Actor) {
-  const { reservation, isStaff } = await loadAuthorized(id, actor)
+  let { reservation, isStaff } = await loadAuthorized(id, actor)
+  // Unpaid hold: close the payment page and put the bags back. If it was paid
+  // in the meantime, it is a normal (refunded) cancellation below.
+  if (reservation.status === 'pending_payment') {
+    const isOwner = reservation.user.toString() === actor.id
+    if (!isOwner && !isStaff) throw ApiError.conflict('Rezervacija se više ne može otkazati.', 'CANCELLATION_NOT_ALLOWED')
+    if (await closeOrConfirm(reservation, 'customer')) return get(id, actor)
+    ;({ reservation, isStaff } = await loadAuthorized(id, actor))
+  }
   const business = await Business.findById(reservation.business)
   if (!business || !canCancel(reservation, actor, business)) {
     throw ApiError.conflict('Rezervacija se više ne može otkazati.', 'CANCELLATION_NOT_ALLOWED')
@@ -356,16 +529,17 @@ export async function cancel(id: string, actor: Actor) {
     )
     // A cancelled reservation gives the promo code use back.
     if (updated.promotion) await promotions.release(updated.promotion, session)
-    // Future: if payment.status === 'paid', trigger a refund here.
     return updated
   })
+  // Prepaid online: the full amount goes back to the card.
+  await refundOnline(cancelled, cancelled.cancelledBy === 'business' ? 'cancelled_by_business' : 'cancelled_by_customer')
 
   if (cancelled.cancelledBy === 'business') void flagArrivals([cancelled._id], 'arrived_cancelled')
   if (cancelled.cancelledBy === 'business') {
     void notify([cancelled.user], {
       type: 'reservation_cancelled',
       title: `${business.name} je otkazao rezervaciju`,
-      body: `${cancelled.quantity} × ${cancelled.offerTitle}. Izvini zbog neprijatnosti.`,
+      body: `${cancelled.quantity} × ${cancelled.offerTitle}. ${cancelled.payment.status === 'refunded' ? 'Novac ti je vraćen na karticu (vidljiv za 5–10 dana). ' : ''}Izvini zbog neprijatnosti.`,
       link: `/reservations/${cancelled.id}`,
     }, { email: 'fallback' })
   } else {
@@ -526,8 +700,12 @@ export async function listForPartner(actor: Actor, query: { start: Date; end: Da
     business: { $in: businessIds },
     pickupStart: { $gte: query.start, $lt: query.end },
   }
-  if (query.status === 'active') filter.status = { $in: ACTIVE_RESERVATION_STATUSES }
+  // Unpaid holds aren't orders yet: the partner sees them once paid.
+  if (query.status === 'active') filter.status = 'confirmed'
   else if (query.status) filter.status = query.status
+  else filter.status = { $ne: 'pending_payment' }
+  // Abandoned payments (never paid) aren't the partner's business either.
+  filter['payment.status'] = { $ne: 'failed' }
   const items = await Reservation.find(filter).sort({ pickupStart: 1, createdAt: 1 }).limit(500).lean()
   return toDto(items, actor)
 }
@@ -639,6 +817,7 @@ export async function share(id: string, actor: Actor) {
   const reservation = await Reservation.findOne({ _id: id, user: actor.id })
   if (!reservation) throw ApiError.notFound('Rezervacija nije pronađena.')
   if (!ACTIVE_RESERVATION_STATUSES.includes(reservation.status)) throw ApiError.conflict('Rezervacija više nije aktivna.', 'NOT_ACTIVE')
+  if (reservation.status === 'pending_payment') throw ApiError.conflict('Rezervacija još nije plaćena.', 'PAYMENT_PENDING')
   if (!reservation.shareToken) {
     reservation.shareToken = randomBytes(18).toString('base64url')
     await reservation.save()
@@ -741,6 +920,20 @@ export async function integrityAlerts(actor: Actor, limit = 100) {
 }
 
 /** Housekeeping: mark unclaimed reservations as expired. Run periodically. */
+/** Housekeeping: release bags held for payments that never came (page closed / time ran out). */
+export async function releaseExpiredHolds(now = new Date()) {
+  const due = await Reservation.find({ status: 'pending_payment', 'payment.holdExpiresAt': { $lt: now } }).limit(200)
+  let released = 0
+  for (const r of due) {
+    try {
+      if (await closeOrConfirm(r, 'expired')) released++
+    } catch (error) {
+      console.error(`Releasing unpaid hold ${r.code} failed`, error)
+    }
+  }
+  return released
+}
+
 export async function expireStale(now = new Date()) {
   const cutoff = new Date(now.getTime() - market().expiryGraceMinutes * 60_000)
   // A delivery that is on its way is not "unclaimed".

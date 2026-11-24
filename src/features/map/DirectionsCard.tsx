@@ -1,4 +1,5 @@
 import { Suspense, useState, type FormEvent } from 'react'
+import { Geolocation } from '@capacitor/geolocation'
 import { Bike, Car, ExternalLink, Footprints, Loader2, LocateFixed, MapPin, Navigation, Search } from 'lucide-react'
 import type { Address, GeoPoint } from '@/api/types'
 import { Button } from '@/components/ui/button'
@@ -22,11 +23,10 @@ const MODES: { mode: TravelMode; icon: typeof Car }[] = [
 ]
 
 /** The device's position right now (the app's location may be a chosen city). */
-const devicePosition = () =>
-  new Promise<GeoPoint>((resolve, reject) => {
-    if (!('geolocation' in navigator)) return reject(new Error('unsupported'))
-    navigator.geolocation.getCurrentPosition((p) => resolve({ lat: p.coords.latitude, lng: p.coords.longitude }), reject, { enableHighAccuracy: true, timeout: 15_000 })
-  })
+const devicePosition = async (): Promise<GeoPoint> => {
+  const pos = await Geolocation.getCurrentPosition({ enableHighAccuracy: true, timeout: 15_000 })
+  return { lat: pos.coords.latitude, lng: pos.coords.longitude }
+}
 
 /**
  * Address card with a map of the partner's location and a route to it:

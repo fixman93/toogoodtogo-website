@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
+import { Geolocation } from '@capacitor/geolocation'
 import { reservationsApi } from '@/api/services'
 import type { Reservation } from '@/api/types'
 import { distanceMeters } from '@/lib/geo'
@@ -27,7 +28,7 @@ export function useArrivalCheck(r: Reservation | undefined) {
   const [state, setState] = useState<Exclude<ArrivalState, 'off' | 'arrived'>>('ask')
   const [arrivedHere, setArrivedHere] = useState(false)
   const lastSent = useRef(0)
-  const eligible = !!r && r.status === 'confirmed' && !r.delivery && inWindow(r, now) && 'geolocation' in navigator
+  const eligible = !!r && r.status === 'confirmed' && !r.delivery && inWindow(r, now)
 
   // Re-check the window every minute (the page may stay open across the start).
   useEffect(() => {
@@ -37,36 +38,43 @@ export function useArrivalCheck(r: Reservation | undefined) {
 
   const start = useCallback(() => setState('watching'), [])
 
-  // Location already allowed (e.g. for the map): start without asking.
+  // Location already allowed (e.g. for the map): start without asking. Uses the OS's
+  // real, permanently-remembered permission (see LocationProvider for why).
   useEffect(() => {
     if (!eligible || state !== 'ask') return
-    void navigator.permissions
-      ?.query({ name: 'geolocation' as PermissionName })
-      .then((p) => p.state === 'granted' && setState('watching'))
+    void Geolocation.checkPermissions()
+      .then((p) => p.location === 'granted' && setState('watching'))
       .catch(() => undefined)
   }, [eligible, state])
 
   useEffect(() => {
     if (!eligible || state !== 'watching' || !r) return
     const shop = r.business.location
-    const watch = navigator.geolocation.watchPosition(
-      (pos) => {
-        const point = { lat: pos.coords.latitude, lng: pos.coords.longitude }
-        if (distanceMeters(point, shop) > SEND_WITHIN_M || Date.now() - lastSent.current < SEND_EVERY_MS) return
-        lastSent.current = Date.now()
-        reservationsApi
-          .presence(r.id, { ...point, accuracy: Math.round(pos.coords.accuracy) })
-          .then((res) => {
-            if (!res.recorded) return
-            setArrivedHere(true)
-            void queryClient.invalidateQueries({ queryKey: ['reservations', 'detail', r.id] })
-          })
-          .catch(() => undefined)
-      },
-      (error) => error.code === error.PERMISSION_DENIED && setState('denied'),
-      { enableHighAccuracy: true, maximumAge: 10_000, timeout: 30_000 },
-    )
-    return () => navigator.geolocation.clearWatch(watch)
+    let watchId: string | undefined
+    let cancelled = false
+    void Geolocation.watchPosition({ enableHighAccuracy: true, maximumAge: 10_000, timeout: 30_000 }, (pos, error) => {
+      if (cancelled) return
+      if (error) {
+        if ((error as { message?: string })?.message?.toLowerCase().includes('denied')) setState('denied')
+        return
+      }
+      if (!pos) return
+      const point = { lat: pos.coords.latitude, lng: pos.coords.longitude }
+      if (distanceMeters(point, shop) > SEND_WITHIN_M || Date.now() - lastSent.current < SEND_EVERY_MS) return
+      lastSent.current = Date.now()
+      reservationsApi
+        .presence(r.id, { ...point, accuracy: Math.round(pos.coords.accuracy) })
+        .then((res) => {
+          if (!res.recorded) return
+          setArrivedHere(true)
+          void queryClient.invalidateQueries({ queryKey: ['reservations', 'detail', r.id] })
+        })
+        .catch(() => undefined)
+    }).then((id) => (cancelled ? void Geolocation.clearWatch({ id }) : (watchId = id)))
+    return () => {
+      cancelled = true
+      if (watchId) void Geolocation.clearWatch({ id: watchId })
+    }
   }, [eligible, state, r, queryClient])
 
   const arrived = arrivedHere || !!r?.presence

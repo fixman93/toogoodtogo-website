@@ -8,6 +8,8 @@ export const createReservationBody = z.object({
   /** Foodnesi Rewards: an unlocked free_bag reward to apply to this reservation. */
   rewardRedemptionId: objectId.optional(),
   fulfillment: z.enum(['pickup', 'delivery']).default('pickup'),
+  /** Where the customer pays: the iOS/Android app returns from Stripe via the foodnesi:// link. */
+  client: z.enum(['web', 'app']).optional(),
   /** Required for delivery: where to bring it. */
   delivery: z
     .object({

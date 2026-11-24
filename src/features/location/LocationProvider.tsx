@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { Geolocation } from '@capacitor/geolocation'
 import { market } from '@/config/markets'
 import { t } from '@/i18n'
 import { LocationContext, type LocationContextValue, type UserLocation } from './location-context'
@@ -32,37 +33,27 @@ export function LocationProvider({ children }: { children: ReactNode }) {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(next))
   }, [])
 
-  const locateDevice = useCallback(
-    () =>
-      new Promise<boolean>((resolve) => {
-        // Browsers only expose geolocation on HTTPS (or localhost).
-        if (!window.isSecureContext) {
-          setError(t('location.insecure'))
-          return resolve(false)
-        }
-        if (!('geolocation' in navigator)) {
-          setError(t('location.unavailable'))
-          return resolve(false)
-        }
-        setIsLocating(true)
-        setError(null)
-        navigator.geolocation.getCurrentPosition(
-          (pos) => {
-            persist({ lat: pos.coords.latitude, lng: pos.coords.longitude, label: t('location.current'), source: 'gps' })
-            setIsLocating(false)
-            resolve(true)
-          },
-          (err) => {
-            setError(err.code === err.PERMISSION_DENIED ? t('location.denied') : t('location.unavailable'))
-            setIsLocating(false)
-            resolve(false)
-          },
-          // Precise fix for "nearest"; reuse a position up to 1 minute old.
-          { enableHighAccuracy: true, timeout: 15_000, maximumAge: 60_000 },
-        )
-      }),
-    [persist],
-  )
+  // The native Capacitor plugin uses the OS's real, permanently-remembered location
+  // permission (CoreLocation/FusedLocationProvider) on iOS/Android; on plain web it
+  // falls back to the browser's own geolocation — one API for both.
+  const locateDevice = useCallback(async () => {
+    if (!window.isSecureContext) {
+      setError(t('location.insecure'))
+      return false
+    }
+    setIsLocating(true)
+    setError(null)
+    try {
+      const pos = await Geolocation.getCurrentPosition({ enableHighAccuracy: true, timeout: 15_000, maximumAge: 60_000 })
+      persist({ lat: pos.coords.latitude, lng: pos.coords.longitude, label: t('location.current'), source: 'gps' })
+      setIsLocating(false)
+      return true
+    } catch (err) {
+      setError((err as { message?: string })?.message?.toLowerCase().includes('denied') ? t('location.denied') : t('location.unavailable'))
+      setIsLocating(false)
+      return false
+    }
+  }, [persist])
 
   // First visit: the device location is the primary choice. Ask once; if it's
   // refused or unavailable, the default city stays selected.
@@ -70,10 +61,9 @@ export function LocationProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (hadStoredLocation || triedFirstVisit.current || !window.isSecureContext) return
     triedFirstVisit.current = true
-    const permissions = navigator.permissions?.query({ name: 'geolocation' as PermissionName })
-    void (permissions ?? Promise.resolve({ state: 'prompt' } as PermissionStatus))
-      .then((status) => status.state !== 'denied' && locateDevice())
-      .catch(() => undefined)
+    void Geolocation.checkPermissions()
+      .then((status) => status.location !== 'denied' && locateDevice())
+      .catch(() => locateDevice())
   }, [hadStoredLocation, locateDevice])
 
   const value = useMemo<LocationContextValue>(() => {

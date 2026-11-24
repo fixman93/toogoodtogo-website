@@ -13,6 +13,7 @@ import { StaffGuard } from '@/features/business/PartnerGuard'
 import { StaffSection } from '@/features/business/StaffSection'
 import { StandingNotice } from '@/features/business/StandingNotice'
 import { PartnerTermsNotice } from '@/features/business/PartnerTermsNotice'
+import { PaymentModeNotice } from '@/features/business/PaymentModeNotice'
 import { usePartnerTermsPending } from '@/features/business/partner-terms'
 import { BoostPanel } from '@/features/business/BoostPanel'
 import { useAuth } from '@/features/auth/auth-context'
@@ -292,6 +293,7 @@ function Dashboard() {
     <div className="space-y-5">
       <StandingNotice />
       <PartnerTermsNotice />
+      <PaymentModeNotice businesses={businesses} />
       {termsPending ? (
         <Button size="lg" className="h-14 w-full text-lg" disabled title={t('partnerTerms.disabledHint')}>
           <Plus />

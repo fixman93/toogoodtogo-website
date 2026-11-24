@@ -1,7 +1,9 @@
 /**
- * Monthly commission statement. Customers pay in the shop, so the partner
- * owes the platform its commission; discounts funded by the platform (promo
- * codes) are credited back. balance > 0 → partner pays, < 0 → platform pays.
+ * Monthly commission statement. Customers who pay in the shop leave the money
+ * with the partner, so the partner owes the platform its commission; bags
+ * prepaid online (Stripe) were collected by the platform, which owes them to
+ * the partner. Discounts funded by the platform (promo codes) are credited
+ * back. balance > 0 → partner pays, < 0 → platform pays.
  *
  * Commission uses the rate frozen on each reservation at pickup, so changing a
  * partner's rate never rewrites months that were already settled. Finance
@@ -47,6 +49,8 @@ interface Line {
   commissionMinor: number
   /** Paid promotions ("Istaknuto", push) bought this month. */
   boostMinor: number
+  /** Prepaid online (bags + delivery), collected by the platform for the partner. */
+  onlinePaidMinor: number
   balanceMinor: number
 }
 
@@ -60,6 +64,7 @@ interface Agg {
   ratedCommission: number
   /** Gross of older reservations without a frozen rate (use the location's current rate). */
   unratedGross: number
+  onlinePaid: number
 }
 
 /**
@@ -83,6 +88,15 @@ function aggregate(match: Record<string, unknown>, options: { byMonth?: boolean;
         platformDiscount: { $sum: { $cond: [{ $eq: ['$discountFundedBy', 'platform'] }, '$discountMinor', 0] } },
         ratedCommission: { $sum: { $cond: [{ $eq: [{ $type: '$commissionRate' }, 'missing'] }, 0, { $multiply: [gross, '$commissionRate'] }] } },
         unratedGross: { $sum: { $cond: [{ $eq: [{ $type: '$commissionRate' }, 'missing'] }, gross, 0] } },
+        onlinePaid: {
+          $sum: {
+            $cond: [
+              { $and: [{ $eq: ['$payment.method', 'online'] }, { $eq: ['$payment.status', 'paid'] }] },
+              { $add: ['$totalMinor', { $ifNull: ['$delivery.feeMinor', 0] }] },
+              0,
+            ],
+          },
+        },
       },
     },
   ])
@@ -106,6 +120,7 @@ function toLine(b: BusinessRow, r?: Agg, boostMinor = 0): Line {
   const revenue = r?.revenue ?? 0
   const platformDiscount = r?.platformDiscount ?? 0
   const commission = Math.round((r?.ratedCommission ?? 0) + (r?.unratedGross ?? 0) * rate)
+  const onlinePaid = r?.onlinePaid ?? 0
   return {
     businessId: b._id.toString(),
     name: b.name,
@@ -118,7 +133,8 @@ function toLine(b: BusinessRow, r?: Agg, boostMinor = 0): Line {
     grossMinor: revenue + platformDiscount,
     commissionMinor: commission,
     boostMinor,
-    balanceMinor: commission - platformDiscount + boostMinor,
+    onlinePaidMinor: onlinePaid,
+    balanceMinor: commission - platformDiscount + boostMinor - onlinePaid,
   }
 }
 
@@ -145,6 +161,7 @@ const totals = (items: Line[]) => ({
   grossMinor: sum(items, 'grossMinor'),
   commissionMinor: sum(items, 'commissionMinor'),
   boostMinor: sum(items, 'boostMinor'),
+  onlinePaidMinor: sum(items, 'onlinePaidMinor'),
   balanceMinor: sum(items, 'balanceMinor'),
 })
 

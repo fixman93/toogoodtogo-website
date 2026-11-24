@@ -53,7 +53,7 @@ function OrderRow({ r }: { r: Reservation }) {
           </p>
           <p className="flex items-center gap-1.5 text-sm text-muted-foreground">
             <Clock className="size-3.5" />
-            {formatPickupWindow(r.pickupStart, r.pickupEnd, r.timezone)} · <strong className="text-foreground">{formatMoney(r.amountDueMinor ?? r.totalMinor, r.currency)}</strong>
+            {formatPickupWindow(r.pickupStart, r.pickupEnd, r.timezone)} · <strong className="text-foreground">{r.payment.method === 'online' ? t('business.paidOnline') : formatMoney(r.amountDueMinor ?? r.totalMinor, r.currency)}</strong>
           </p>
           {r.delivery && (
             <p className="flex items-start gap-1.5 text-sm">

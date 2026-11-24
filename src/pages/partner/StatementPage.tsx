@@ -24,6 +24,8 @@ export function StatementSummary({ s, rate, currency }: { s: StatementTotals; ra
     [t('statement.commission', { rate: rate != null ? pct(rate) : '' }).replace(' ()', ''), s.commissionMinor],
     // Paid promotions are added to what the partner owes.
     ...(s.boostMinor ? ([[t('statement.boosts'), s.boostMinor]] as [string, number][]) : []),
+    // Prepaid online: the platform holds this money and pays it out (balance goes down by it).
+    ...(s.onlinePaidMinor ? ([[t('statement.onlinePaid'), -s.onlinePaidMinor]] as [string, number][]) : []),
   ]
   const owes = s.balanceMinor >= 0
   return (

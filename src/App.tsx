@@ -39,6 +39,7 @@ import { RouteErrorPage } from '@/pages/RouteErrorPage'
 import { PrivacyPage, TermsPage } from '@/pages/LegalPage'
 import { PartnerTermsPage } from '@/pages/PartnerTermsPage'
 import { ContactPage } from '@/pages/ContactPage'
+import { AppReturnPage } from '@/pages/AppReturnPage'
 
 // Presentation page with its own layout; loaded only when opened.
 const DemoPage = lazyWithReload(() => import('@/pages/DemoPage'))
@@ -65,6 +66,8 @@ const router = createBrowserRouter([
       { path: 'partner/apply', element: <PartnerApplyPage /> },
       { path: 'reservations', element: <ReservationsPage /> },
       { path: 'reservations/:id', element: <ReservationDetailsPage /> },
+      // Stripe → back into the iOS/Android app (foodnesi://…).
+      { path: 'app-return/*', element: <AppReturnPage /> },
       { path: 'favorites', element: <FavoritesPage /> },
       { path: 'profile', element: <ProfilePage /> },
       { path: 'login', element: <AuthPage mode="login" /> },

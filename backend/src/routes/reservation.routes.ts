@@ -27,6 +27,8 @@ reservationRoutes.post('/collect', scanLimiter, requireRole('business', 'staff',
 // Check a code without handing over (scanner result screen).
 reservationRoutes.post('/verify', scanLimiter, requireRole('business', 'staff', 'admin'), c.verifyCode)
 reservationRoutes.patch('/:id/cancel', c.cancelReservation)
+// Back from the Stripe payment page: confirm without waiting for the webhook.
+reservationRoutes.post('/:id/payment/sync', c.syncPayment)
 reservationRoutes.post('/:id/share', c.shareReservation)
 // Customer's phone at the shop during the pickup window (arrival check).
 reservationRoutes.post('/:id/presence', c.presence)

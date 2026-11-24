@@ -16,6 +16,7 @@ import { audit } from './audit.service.js'
 import * as moderation from './partner-moderation.service.js'
 import { activationMailMarker, onboardingSummary, sendActivationMail } from './partner-onboarding.service.js'
 import { toDto } from './reservation.service.js'
+import { notify } from './notification.service.js'
 
 export async function stats() {
   const tz = getMarket(env.DEFAULT_MARKET).timezone
@@ -225,4 +226,37 @@ export async function setReviewHidden(id: string, hidden: boolean, actor: Actor)
   ])
   void audit(actor, { action: hidden ? 'review.hide' : 'review.show', targetType: 'review', targetId: review._id, summary: `${hidden ? 'Sakrivena' : 'Vraćena'} ocena ${review.rating}★` })
   return { id: review.id as string, isHidden: review.isHidden }
+}
+
+/**
+ * Payment in the shop instead of online prepayment. Online is the default for
+ * every location; only a platform admin can approve the exception (and take it
+ * back). The partner is told either way.
+ */
+export async function setPayAtPickup(businessId: string, input: { allowed: boolean; note?: string }, actor: Actor) {
+  const business = await Business.findOneAndUpdate(
+    { _id: businessId, deletedAt: null },
+    input.allowed ? { $set: { payAtPickup: { approvedAt: new Date(), approvedBy: actor.id, note: input.note } } } : { $unset: { payAtPickup: 1 } },
+    { new: true },
+  )
+  if (!business) throw ApiError.notFound('Lokal nije pronađen.')
+  void audit(actor, {
+    action: input.allowed ? 'business.pay_at_pickup.approve' : 'business.pay_at_pickup.revoke',
+    targetType: 'business',
+    targetId: business._id,
+    summary: `${input.allowed ? 'Odobreno plaćanje u lokalu' : 'Ukinuto plaćanje u lokalu (online plaćanje)'} · ${business.name}${input.note ? ` · ${input.note}` : ''}`,
+  })
+  void notify(
+    [business.owner],
+    {
+      type: 'partner_status',
+      title: input.allowed ? `Odobreno plaćanje u lokalu · ${business.name}` : `Online plaćanje · ${business.name}`,
+      body: input.allowed
+        ? 'Kupci od sada plaćaju kesu kod vas u lokalu. Ovo je izuzetak koji je odobrio Foodnesi tim.'
+        : 'Kupci od sada plaćaju kesu unapred, karticom u aplikaciji. Novac vam isplaćujemo kroz mesečni obračun, umanjen za proviziju.',
+      link: '/business/statements',
+    },
+    { email: true },
+  )
+  return serializeBusiness(business)
 }

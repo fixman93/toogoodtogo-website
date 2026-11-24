@@ -25,6 +25,11 @@ export interface IBusiness {
   commissionRate?: number
   /** The partner's own delivery (couriers are its staff). Off when unset. */
   delivery?: BusinessDelivery
+  /**
+   * Customers prepay online (Stripe) by default. Set only by a platform admin
+   * when this location may take payment in the shop instead.
+   */
+  payAtPickup?: { approvedAt: Date; approvedBy: Types.ObjectId; note?: string }
   /** Set when a location with history (reservations/reviews) is deleted; hidden everywhere. */
   deletedAt?: Date
   createdAt: Date
@@ -85,12 +90,27 @@ const businessSchema = new Schema<IBusiness>(
       ),
       default: undefined,
     },
+    payAtPickup: {
+      type: new Schema(
+        {
+          approvedAt: { type: Date, required: true },
+          approvedBy: { type: Schema.Types.ObjectId, ref: 'User', required: true },
+          note: { type: String, maxlength: 300 },
+        },
+        { _id: false },
+      ),
+      default: undefined,
+    },
     deletedAt: { type: Date, index: true },
   },
   { timestamps: true },
 )
 
 businessSchema.index({ location: '2dsphere' })
+
+export type PaymentMode = 'online' | 'pay_at_pickup'
+/** How customers pay at this location: online in advance unless the platform approved paying in the shop. */
+export const paymentModeOf = (b: Pick<IBusiness, 'payAtPickup'>): PaymentMode => (b.payAtPickup ? 'pay_at_pickup' : 'online')
 
 export type BusinessDoc = HydratedDocument<IBusiness>
 export const Business = model<IBusiness>('Business', businessSchema)

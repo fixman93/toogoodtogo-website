@@ -166,6 +166,8 @@ export interface CreateReservationBody {
   rewardRedemptionId?: string
   fulfillment?: 'pickup' | 'delivery'
   delivery?: { address: string; lat: number; lng: number; note?: string }
+  /** 'app' = Stripe sends the customer back into the iOS/Android app. */
+  client?: 'web' | 'app'
 }
 
 export const rewardsApi = {
@@ -191,6 +193,8 @@ export const reservationsApi = {
   deliveryMessage: (id: string, key: DeliveryMessageKey) => unwrap<Reservation>(api.post(`/reservations/${id}/delivery/message`, { key })),
   courierLocation: (id: string, body: { lat: number; lng: number; heading?: number | null }) => api.post(`/reservations/${id}/delivery/location`, body).then(() => undefined),
   cancel: (id: string) => unwrap<Reservation>(api.patch(`/reservations/${id}/cancel`)),
+  /** Back from the Stripe payment page: confirm without waiting for the webhook. */
+  syncPayment: (id: string) => unwrap<Reservation>(api.post(`/reservations/${id}/payment/sync`)),
   /** Secret link a friend can use to pick the bag up. */
   share: (id: string) => unwrap<{ token: string }>(api.post(`/reservations/${id}/share`)),
   pickupPass: (token: string) => unwrap<PickupPass>(api.get(`/pickup/${token}`)),
@@ -254,6 +258,8 @@ export const adminApi = {
   integrityAlerts: () => unwrap<Reservation[]>(api.get('/admin/integrity/alerts')),
   resolveDispute: (id: string, body: { decision: 'upheld' | 'rejected'; note?: string }) => unwrap<Reservation>(api.patch(`/admin/disputes/${id}`, body)),
   deletePartner: (id: string, reason: string) => api.delete(`/admin/partners/${id}`, { data: { reason } }).then(() => undefined),
+  /** Super admin: allow paying in the shop instead of online prepayment (or take it back). */
+  setPayAtPickup: (businessId: string, body: { allowed: boolean; note?: string }) => unwrap<Business>(api.patch(`/admin/businesses/${businessId}/pay-at-pickup`, body)),
   setCommission: (businessId: string, rate: number | null) => unwrap<{ businessId: string; commissionRate: number | null }>(api.patch(`/admin/businesses/${businessId}/commission`, { rate })),
   donations: () => unwrap<DonationList>(api.get('/admin/donations')),
   loyaltyConfig: () => unwrap<LoyaltyConfig>(api.get('/admin/rewards/config')),

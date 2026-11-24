@@ -1,5 +1,6 @@
 import { Suspense, useRef, useState, type FormEvent } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
+import { Geolocation } from '@capacitor/geolocation'
 import { ArrowLeft, Loader2, LocateFixed, MapPin, Search } from 'lucide-react'
 import { ApiError } from '@/api/client'
 import { CATEGORIES, type Business, type BusinessInput, type Category, type GeoPoint } from '@/api/types'
@@ -15,6 +16,7 @@ import { Textarea } from '@/components/ui/textarea'
 import { MARKETS, MARKET_LIST, MARKET_NAME_EN, market } from '@/config/markets'
 import { PartnerGuard } from '@/features/business/PartnerGuard'
 import { PartnerTermsGate } from '@/features/business/PartnerTermsNotice'
+import { PaymentModeNotice } from '@/features/business/PaymentModeNotice'
 import { ConfirmDelete } from '@/components/common/ConfirmDelete'
 import { useBusiness, useDeleteBusiness, useSaveBusiness } from '@/hooks/api'
 import { language, t } from '@/i18n'
@@ -162,21 +164,17 @@ function LocationForm({ business }: { business?: Business }) {
     void fillAddressFrom(point)
   }
 
-  const useGps = () => {
-    if (!('geolocation' in navigator)) return setLocateError(t('location.denied'))
+  const useGps = async () => {
     setLocating('gps')
     setLocateError(null)
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        placePin({ lat: pos.coords.latitude, lng: pos.coords.longitude })
-        setLocating(null)
-      },
-      () => {
-        setLocateError(t('location.denied'))
-        setLocating(null)
-      },
-      { enableHighAccuracy: true, timeout: 15_000 },
-    )
+    try {
+      const pos = await Geolocation.getCurrentPosition({ enableHighAccuracy: true, timeout: 15_000 })
+      placePin({ lat: pos.coords.latitude, lng: pos.coords.longitude })
+    } catch {
+      setLocateError(t('location.denied'))
+    } finally {
+      setLocating(null)
+    }
   }
 
   const validate = () => {
@@ -417,7 +415,14 @@ function EditLocation({ id }: { id: string }) {
   const { data, isLoading, isError, refetch } = useBusiness(id)
   if (isLoading) return <Skeleton className="mx-auto h-96 max-w-2xl rounded-2xl" />
   if (isError || !data) return <ErrorState onRetry={() => refetch()} />
-  return <LocationForm key={data.id} business={data} />
+  return (
+    <div className="space-y-4">
+      <div className="mx-auto max-w-2xl">
+        <PaymentModeNotice businesses={[data]} />
+      </div>
+      <LocationForm key={data.id} business={data} />
+    </div>
+  )
 }
 
 export function LocationFormPage() {

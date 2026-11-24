@@ -50,6 +50,16 @@ the developer in Settings → General → VPN & Device Management.
 Everything the web app does, including the QR scanner (camera), location,
 photo uploads, sign-in that stays active, ticket e-mails with the QR code.
 
+**Paying for bags (Stripe).** In the app, Stripe's payment page opens in an
+in-app browser (Safari View Controller on iOS, Chrome Custom Tab on Android),
+where Apple Pay / Google Pay work. After paying, Stripe redirects to
+`<APP_URL>/app-return/reservations/<id>`, which opens `foodnesi://reservations/<id>`
+and brings the customer back to the reservation in the app. The `foodnesi://`
+scheme is registered in `ios/App/App/Info.plist` and
+`android/app/src/main/AndroidManifest.xml`. Closing the browser by hand also
+triggers a payment check. `APP_URL` on the API must be the public web app
+(it serves the `/app-return` page).
+
 Not yet:
 
 - **Push notifications on the lock screen** — web push doesn't exist inside an

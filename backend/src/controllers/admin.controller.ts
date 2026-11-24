@@ -144,6 +144,12 @@ export async function setCommission(req: Request, res: Response) {
   ok(res, await statementService.setCommission(idParams.parse(req.params).id, rate))
 }
 
+/** Super admin only: allow (or take back) paying in the shop instead of online prepayment. */
+export async function setPayAtPickup(req: Request, res: Response) {
+  const body = z.object({ allowed: z.boolean(), note: z.string().trim().max(300).optional() }).parse(req.body)
+  ok(res, await adminService.setPayAtPickup(idParams.parse(req.params).id, body, currentUser(req)))
+}
+
 export async function listDonations(_req: Request, res: Response) {
   ok(res, await donationService.adminList())
 }

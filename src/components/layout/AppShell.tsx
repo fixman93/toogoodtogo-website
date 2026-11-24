@@ -12,6 +12,14 @@ import { usePartnerTermsPending } from '@/features/business/partner-terms'
 import { NotificationBell } from '@/features/notifications/NotificationBell'
 import { LocationPicker } from './LocationPicker'
 import { NAV_ITEMS, OWNER_NAV_ITEMS, PARTNER_NAV_ITEMS } from './nav-items'
+import { listenForAppReturn } from '@/lib/payment'
+
+/** iOS/Android: foodnesi://… after paying on Stripe opens the reservation in the app. */
+function NativePaymentReturn() {
+  const navigate = useNavigate()
+  useEffect(() => listenForAppReturn((path) => navigate(path, { replace: true })), [navigate])
+  return null
+}
 
 function ScrollToTop() {
   const { pathname } = useRouterLocation()
@@ -56,6 +64,7 @@ export function AppShell() {
   return (
     <div className="min-h-dvh">
       <ScrollToTop />
+      <NativePaymentReturn />
       <OpenScannerOnLaunch />
       <header className="sticky top-0 z-30 border-b border-border/60 bg-background/85 pt-safe backdrop-blur-lg">
         <div className="mx-auto flex h-16 max-w-6xl items-center gap-4 px-4">

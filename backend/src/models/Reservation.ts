@@ -2,7 +2,7 @@ import { Schema, model, type HydratedDocument, type Types } from 'mongoose'
 import { moneyMinor, pointSchema, type GeoPoint } from './common.js'
 
 /**
- * pending_payment — reserved stock awaiting online payment (future use)
+ * pending_payment — bags held while the customer pays online (Stripe Checkout)
  * confirmed       — ready for pickup
  * collected       — handed over by the business
  * cancelled       — cancelled by customer or business; stock restored
@@ -83,9 +83,19 @@ export interface IReservation {
     status: PaymentStatus
     method: 'pay_at_pickup' | 'online'
     provider?: string
+    /** Stripe Checkout Session id. */
     providerReference?: string
-    /** For future online payments: release stock if unpaid by this time. */
+    /** Stripe PaymentIntent (needed for refunds). */
+    paymentIntentId?: string
+    /** Stripe-hosted payment page; valid until holdExpiresAt. */
+    checkoutUrl?: string
+    /** Bags + delivery fee charged online (minor units). */
+    amountMinor?: number
+    /** Online payment: bags are released if unpaid by this time. */
     holdExpiresAt?: Date
+    paidAt?: Date
+    refundedAt?: Date
+    refundId?: string
   }
   cancelledAt?: Date
   cancelledBy?: 'customer' | 'business' | 'system'
@@ -151,7 +161,13 @@ const reservationSchema = new Schema<IReservation>(
       method: { type: String, enum: ['pay_at_pickup', 'online'], default: 'pay_at_pickup' },
       provider: String,
       providerReference: String,
+      paymentIntentId: String,
+      checkoutUrl: String,
+      amountMinor: { type: Number, min: 0 },
       holdExpiresAt: Date,
+      paidAt: Date,
+      refundedAt: Date,
+      refundId: String,
     },
     cancelledAt: Date,
     cancelledBy: { type: String, enum: ['customer', 'business', 'system'] },
@@ -225,6 +241,8 @@ reservationSchema.index({ business: 1, pickupEnd: -1 })
 reservationSchema.index({ 'dispute.status': 1 }, { sparse: true })
 reservationSchema.index({ 'integrityAlert.at': -1 }, { sparse: true })
 reservationSchema.index({ business: 1, code: 1 })
+reservationSchema.index({ 'payment.providerReference': 1 }, { sparse: true })
+reservationSchema.index({ status: 1, 'payment.holdExpiresAt': 1 })
 
 export type ReservationDoc = HydratedDocument<IReservation>
 export const Reservation = model<IReservation>('Reservation', reservationSchema)

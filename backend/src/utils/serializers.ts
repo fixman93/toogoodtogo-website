@@ -6,7 +6,7 @@
 import type { Types } from 'mongoose'
 import { permissionsFor } from '../config/permissions.js'
 import { legalStatus } from './legal.js'
-import { effectivePriceMinor, type IBusiness, type IFavorite, type IOffer, type IReservation, type IReview, type IUser } from '../models/index.js'
+import { effectivePriceMinor, paymentModeOf, type IBusiness, type IFavorite, type IOffer, type IReservation, type IReview, type IUser } from '../models/index.js'
 
 type WithId<T> = T & { _id: Types.ObjectId }
 
@@ -44,6 +44,8 @@ export function serializeBusinessSummary(b: WithId<IBusiness>) {
     rating: { average: Math.round(b.rating.average * 10) / 10, count: b.rating.count },
     // Customers only see delivery that is switched on.
     delivery: b.delivery?.enabled ? serializeDelivery(b.delivery) : null,
+    /** Online prepayment (default) or paying in the shop (approved by the platform). */
+    paymentMode: paymentModeOf(b),
   }
 }
 
@@ -65,6 +67,7 @@ export function serializeBusiness(b: WithId<IBusiness>) {
     isActive: b.isActive,
     // The owner's form needs the settings even while delivery is off.
     delivery: b.delivery ? serializeDelivery(b.delivery) : null,
+    payAtPickupApprovedAt: b.payAtPickup?.approvedAt.toISOString() ?? null,
   }
 }
 
@@ -101,7 +104,8 @@ export function serializeOffer(o: WithId<IOffer> & { distanceMeters?: number }, 
   }
 }
 
-export function serializeReservation(r: WithId<IReservation>, business: WithId<IBusiness>, canCancel: boolean, customer?: { name: string; phone?: string }) {
+/** `isOwner`: the viewer made this reservation (only they get its payment page). */
+export function serializeReservation(r: WithId<IReservation>, business: WithId<IBusiness>, canCancel: boolean, customer?: { name: string; phone?: string }, isOwner = false) {
   const d = r.delivery
   return {
     id: r._id.toString(),
@@ -119,7 +123,18 @@ export function serializeReservation(r: WithId<IReservation>, business: WithId<I
     timezone: r.timezone,
     offer: { id: r.offer.toString(), title: r.offerTitle, imageUrl: r.offerImageUrl || business.coverUrl },
     business: serializeBusinessSummary(business),
-    payment: { status: r.payment.status, method: r.payment.method },
+    payment: {
+      status: r.payment.status,
+      method: r.payment.method,
+      /** Bags + delivery charged online. */
+      amountMinor: r.payment.amountMinor ?? null,
+      paidAt: r.payment.paidAt?.toISOString() ?? null,
+      refundedAt: r.payment.refundedAt?.toISOString() ?? null,
+      // Only while unpaid, and only to the customer who made it (also when they are platform staff).
+      ...(r.status === 'pending_payment' && isOwner
+        ? { checkoutUrl: r.payment.checkoutUrl ?? null, holdExpiresAt: r.payment.holdExpiresAt?.toISOString() ?? null }
+        : {}),
+    },
     canCancel,
     ...(customer ? { customer: { name: customer.name, ...(customer.phone ? { phone: customer.phone } : {}) } } : {}),
     fulfillment: r.fulfillment ?? 'pickup',
@@ -146,8 +161,8 @@ export function serializeReservation(r: WithId<IReservation>, business: WithId<I
       ? { firstAt: r.presence.firstAt.toISOString(), lastAt: r.presence.lastAt.toISOString(), minDistanceMeters: Math.round(r.presence.minDistanceMeters) }
       : null,
     integrityAlert: r.integrityAlert ? { kind: r.integrityAlert.kind, at: r.integrityAlert.at.toISOString() } : null,
-    /** What the customer pays at the door / counter: bags + delivery. */
-    amountDueMinor: r.totalMinor + (d?.feeMinor ?? 0),
+    /** What the customer pays at the door / counter: bags + delivery (nothing when prepaid online). */
+    amountDueMinor: r.payment.method === 'online' ? 0 : r.totalMinor + (d?.feeMinor ?? 0),
     cancelledAt: r.cancelledAt?.toISOString(),
     collectedAt: r.collectedAt?.toISOString(),
     collectedVia: r.collectedVia ?? null,

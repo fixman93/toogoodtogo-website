@@ -48,6 +48,18 @@ const schema = z.object({
   R2_PUBLIC_URL: z.string().url().optional(),
   /** Folder inside the bucket — keeps this app's files separate in a shared bucket. */
   R2_PREFIX: z.string().default('toogoodtogo'),
+  /**
+   * Stripe (online prepayment of bags). The account is shared with other apps of
+   * the company: use a restricted key for this app and its OWN webhook endpoint.
+   * Without a key, locations that must be prepaid can't take reservations.
+   */
+  STRIPE_SECRET_KEY: z.preprocess((v) => (v === '' ? undefined : v), z.string().optional()),
+  /** Signing secret of this app's webhook endpoint (`stripe listen` prints one for local use). */
+  STRIPE_WEBHOOK_SECRET: z.preprocess((v) => (v === '' ? undefined : v), z.string().optional()),
+  /** Written to `metadata.app` on everything this app creates; webhook events of other apps are ignored. */
+  STRIPE_APP: z.string().default('foodnesi'),
+  /** Bags stay held this long while the customer pays (Stripe Checkout allows 30 min – 24 h). */
+  PAYMENT_HOLD_MINUTES: z.coerce.number().int().min(30).max(1440).default(30),
 })
 
 const parsed = schema.safeParse(process.env)

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
+import { Geolocation } from '@capacitor/geolocation'
 import { BellRing, Camera, ChevronDown, Loader2, MapPin, Share, ShieldAlert, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { useAuth } from '@/features/auth/auth-context'
@@ -35,10 +36,22 @@ const platform = (): 'ios-app' | 'android-app' | 'ios-web' | 'android-web' | 'de
   return 'desktop'
 }
 
-async function queryPermission(name: 'geolocation' | 'camera'): Promise<PermissionState | 'unknown'> {
+async function queryPermission(name: 'camera'): Promise<PermissionState | 'unknown'> {
   try {
     const status = await navigator.permissions?.query({ name: name as PermissionName })
     return status?.state ?? 'unknown'
+  } catch {
+    return 'unknown'
+  }
+}
+
+/** The OS's real, permanently-remembered answer (CoreLocation/FusedLocationProvider on
+ * iOS/Android, the browser's own on web) — not the WKWebView-local permission cache,
+ * which doesn't reliably persist across app launches. */
+async function queryLocationPermission(): Promise<'granted' | 'denied' | 'unknown'> {
+  try {
+    const status = await Geolocation.checkPermissions()
+    return status.location === 'granted' || status.location === 'denied' ? status.location : 'unknown'
   } catch {
     return 'unknown'
   }
@@ -63,7 +76,7 @@ export function PermissionBanner() {
     const next: Partial<Record<Need, State>> = {}
     // Location: the browser's answer wins — a GPS position saved earlier doesn't count once it's
     // been turned off. Only when the browser can't tell, a device position means it's fine.
-    const geo = await queryPermission('geolocation')
+    const geo = await queryLocationPermission()
     next.location = geo === 'granted' || (geo === 'unknown' && isDeviceLocation) ? 'ok' : geo === 'denied' ? 'denied' : 'ask'
     // Notifications: web push for signed-in users only.
     if (user && !isNativeApp()) {
@@ -87,9 +100,10 @@ export function PermissionBanner() {
     // Re-check when the user comes back from the phone/browser settings.
     const onVisible = () => document.visibilityState === 'visible' && void check()
     document.addEventListener('visibilitychange', onVisible)
-    // …and when it's toggled from the address bar without leaving the page.
+    // …and when it's toggled from the address bar without leaving the page (web only —
+    // geolocation now goes through the native plugin, re-checked on visibilitychange instead).
     const onChange = () => void check()
-    const statuses = (['geolocation', 'camera'] as const).map((name) =>
+    const statuses = (['camera'] as const).map((name) =>
       navigator.permissions
         ?.query({ name: name as PermissionName })
         .then((status) => (status.addEventListener('change', onChange), status))

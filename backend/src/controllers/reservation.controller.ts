@@ -21,6 +21,11 @@ export async function createReservation(req: Request, res: Response) {
   ok(res, await reservationService.create(createReservationBody.parse(req.body), currentUser(req)), 201)
 }
 
+/** Customer is back from the Stripe payment page. */
+export async function syncPayment(req: Request, res: Response) {
+  ok(res, await reservationService.syncPayment(idParams.parse(req.params).id, currentUser(req)))
+}
+
 export async function cancelReservation(req: Request, res: Response) {
   ok(res, await reservationService.cancel(idParams.parse(req.params).id, currentUser(req)))
 }
