@@ -50,6 +50,15 @@ the developer in Settings → General → VPN & Device Management.
 Everything the web app does, including the QR scanner (camera), location,
 photo uploads, sign-in that stays active, ticket e-mails with the QR code.
 
+**Push notifications (iOS).** Native push via APNs (`@capacitor/push-notifications`).
+After sign-in the app asks for permission (banner, or Profile → Obaveštenja), sends the
+phone's token to `POST /api/push/devices`, and every notification the API sends (reservation
+confirmed, "Nova rezervacija" for partners, delivery, …) also goes to the lock screen.
+Tapping it opens the right screen. Sign-out removes the token. The API needs `APNS_KEY_ID`,
+`APNS_TEAM_ID` and the `.p8` key (`APNS_PRIVATE_KEY` or `APNS_KEY_FILE`, see
+`backend/.env.example`). Debug builds from Xcode use the APNs sandbox, TestFlight/App
+Store builds production; the API detects which per phone. Test on a real iPhone.
+
 **Paying for bags (Stripe).** In the app, Stripe's payment page opens in an
 in-app browser (Safari View Controller on iOS, Chrome Custom Tab on Android),
 where Apple Pay / Google Pay work. After paying, Stripe redirects to
@@ -62,9 +71,8 @@ triggers a payment check. `APP_URL` on the API must be the public web app
 
 Not yet:
 
-- **Push notifications on the lock screen** — web push doesn't exist inside an
-  iOS app; it needs native push (APNs, `@capacitor/push-notifications`) and an
-  Apple Developer account. Until then: in-app bell + e-mail.
+- **Push notifications on Android** — needs a Firebase project
+  (`google-services.json`) and FCM sending in the API. Until then: in-app bell + e-mail.
 - **App Store release** — needs the Apple Developer Program, app screenshots,
   privacy details and review.
 

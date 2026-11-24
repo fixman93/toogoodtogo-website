@@ -576,7 +576,7 @@ export const srLatn = {
   'pushPrompt.later': 'Ne sada',
   'profile.pushNotifications': 'Obaveštenja na ovom telefonu',
   'profile.pushUnsupported': 'Ovaj pregledač ne podržava obaveštenja. Na iPhone-u prvo dodaj Foodnesi na početni ekran.',
-  'profile.pushInApp': 'Obaveštenja na zaključanom ekranu u iOS aplikaciji stižu uskoro. Do tada ih dobijaš u aplikaciji (zvonce) i mejlom.',
+  'profile.pushInApp': 'Obaveštenja na zaključanom ekranu u Android aplikaciji stižu uskoro. Do tada ih dobijaš u aplikaciji (zvonce) i mejlom.',
   'profile.pushDisabled': 'Obaveštenja na telefonu još nisu uključena na serveru.',
   'profile.pushDenied': 'Obaveštenja su blokirana u podešavanjima pregledača.',
   'profile.emailNotifications': 'Obaveštenja e-poštom',

@@ -159,7 +159,7 @@ function NotificationSettings() {
   const prefs = useUpdatePreferences()
   const [pushOn, setPushOn] = useState(false)
   const [busy, setBusy] = useState(false)
-  const [message, setMessage] = useState<string | null>(isNativeApp() ? t('profile.pushInApp') : pushSupported() ? null : t('profile.pushUnsupported'))
+  const [message, setMessage] = useState<string | null>(pushSupported() ? null : isNativeApp() ? t('profile.pushInApp') : t('profile.pushUnsupported'))
   useEffect(() => {
     void currentSubscription().then((sub) => setPushOn(!!sub))
   }, [])

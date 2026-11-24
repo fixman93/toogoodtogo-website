@@ -5,7 +5,8 @@
 import webpush from 'web-push'
 import type { Types } from 'mongoose'
 import { env } from '../config/env.js'
-import { PushSubscription } from '../models/index.js'
+import { DeviceToken, PushSubscription } from '../models/index.js'
+import { apnsConfigured, sendToDevices } from './apns.service.js'
 import { ApiError } from '../utils/ApiError.js'
 import type { Actor } from './access.service.js'
 
@@ -15,7 +16,18 @@ if (configured) webpush.setVapidDetails(env.VAPID_SUBJECT, env.VAPID_PUBLIC_KEY!
 export const pushEnabled = () => configured
 
 export function publicKey() {
-  return { enabled: configured, publicKey: configured ? env.VAPID_PUBLIC_KEY : null }
+  // `native`: the iOS app can register for APNs push.
+  return { enabled: configured, publicKey: configured ? env.VAPID_PUBLIC_KEY : null, native: apnsConfigured() }
+}
+
+/** The iOS/Android app registered this phone for native push (token moves to the signed-in user). */
+export async function registerDevice(actor: Actor, device: { token: string; platform: 'ios' | 'android' }) {
+  await DeviceToken.updateOne({ token: device.token }, { $set: { user: actor.id, platform: device.platform } }, { upsert: true })
+}
+
+/** Signing out / push turned off in the app. */
+export async function unregisterDevice(actor: Actor, token: string) {
+  await DeviceToken.deleteOne({ token, user: actor.id })
 }
 
 export async function subscribe(actor: Actor, sub: { endpoint: string; keys: { p256dh: string; auth: string } }, userAgent?: string) {
@@ -37,7 +49,13 @@ export async function unsubscribe(actor: Actor, endpoint: string) {
  */
 export async function sendToUsers(userIds: (string | Types.ObjectId)[], payload: { title: string; body?: string; link?: string }) {
   const reached = new Set<string>()
-  if (!configured || !userIds.length) return reached
+  if (!userIds.length) return reached
+  // Phones with the iOS app (APNs).
+  if (apnsConfigured()) {
+    const devices = await DeviceToken.find({ user: { $in: userIds }, platform: 'ios' }).lean()
+    for (const id of await sendToDevices(devices, payload)) reached.add(id)
+  }
+  if (!configured) return reached
   const subs = await PushSubscription.find({ user: { $in: userIds } }).lean()
   const data = JSON.stringify({ ...payload, url: payload.link ? new URL(payload.link, env.APP_URL).toString() : env.APP_URL })
   await Promise.all(

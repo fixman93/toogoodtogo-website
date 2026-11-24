@@ -13,6 +13,18 @@ import { NotificationBell } from '@/features/notifications/NotificationBell'
 import { LocationPicker } from './LocationPicker'
 import { NAV_ITEMS, OWNER_NAV_ITEMS, PARTNER_NAV_ITEMS } from './nav-items'
 import { listenForAppReturn } from '@/lib/payment'
+import { listenForPushTaps, refreshNativePush } from '@/lib/push'
+
+/** iOS app: keep this phone's push token current for the signed-in user; a tapped notification opens its screen. */
+function NativePush() {
+  const { user } = useAuth()
+  const navigate = useNavigate()
+  useEffect(() => listenForPushTaps((path) => navigate(path)), [navigate])
+  useEffect(() => {
+    if (user?.id) void refreshNativePush()
+  }, [user?.id])
+  return null
+}
 
 /** iOS/Android: foodnesi://… after paying on Stripe opens the reservation in the app. */
 function NativePaymentReturn() {
@@ -65,6 +77,7 @@ export function AppShell() {
     <div className="min-h-dvh">
       <ScrollToTop />
       <NativePaymentReturn />
+      <NativePush />
       <OpenScannerOnLaunch />
       <header className="sticky top-0 z-30 border-b border-border/60 bg-background/85 pt-safe backdrop-blur-lg">
         <div className="mx-auto flex h-16 max-w-6xl items-center gap-4 px-4">

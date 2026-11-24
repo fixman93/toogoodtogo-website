@@ -7,6 +7,6 @@ process.env.MONGODB_TRANSACTIONS ??= 'off'
 // Tests must never reach real services: dotenv doesn't override variables that are
 // already set, so empty values here win over backend/.env (MailerSend's daily quota,
 // real pushes to phones, Stripe objects on the shared account).
-for (const key of ['MAILERSEND_API_KEY', 'VAPID_PUBLIC_KEY', 'VAPID_PRIVATE_KEY', 'STRIPE_SECRET_KEY', 'STRIPE_WEBHOOK_SECRET', 'R2_ACCESS_KEY_ID', 'R2_SECRET_ACCESS_KEY']) {
+for (const key of ['MAILERSEND_API_KEY', 'VAPID_PUBLIC_KEY', 'VAPID_PRIVATE_KEY', 'STRIPE_SECRET_KEY', 'STRIPE_WEBHOOK_SECRET', 'R2_ACCESS_KEY_ID', 'R2_SECRET_ACCESS_KEY', 'APNS_PRIVATE_KEY', 'APNS_KEY_FILE']) {
   process.env[key] = ''
 }

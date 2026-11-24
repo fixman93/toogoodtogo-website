@@ -318,9 +318,14 @@ export const promotionsApi = {
 }
 
 export const pushApi = {
-  key: () => unwrap<{ enabled: boolean; publicKey: string | null }>(api.get('/push/key')),
+  key: () => unwrap<{ enabled: boolean; publicKey: string | null; native?: boolean }>(api.get('/push/key')),
   subscribe: (sub: PushSubscriptionJSON) => api.post('/push/subscriptions', sub).then(() => undefined),
   unsubscribe: (endpoint: string) => api.delete('/push/subscriptions', { data: { endpoint } }).then(() => undefined),
+  /** Native app: this phone's push token (APNs on iOS). */
+  registerDevice: (token: string, platform: 'ios' | 'android') => api.post('/push/devices', { token, platform }).then(() => undefined),
+  /** `auth`: sent explicitly on sign-out, when the stored session is already being cleared. */
+  unregisterDevice: (token: string, auth?: string) =>
+    api.delete('/push/devices', { data: { token }, ...(auth ? { headers: { Authorization: `Bearer ${auth}` } } : {}) }).then(() => undefined),
 }
 
 export const notificationsApi = {

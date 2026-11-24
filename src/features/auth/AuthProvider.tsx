@@ -1,4 +1,5 @@
 import { useCallback, useMemo, type ReactNode } from 'react'
+import { forgetDevice } from '@/lib/push'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { tokenStorage } from '@/api/client'
 import { authApi } from '@/api/services'
@@ -45,6 +46,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           .register({ ...input, countryCode: market.code, acceptTerms, termsVersion: LEGAL_VERSIONS.terms, privacyVersion: LEGAL_VERSIONS.privacy })
           .then(onAuthenticated),
       logout: () => {
+        // Before the session is cleared: unregister this phone's push token.
+        forgetDevice(tokenStorage.get())
         tokenStorage.clear()
         queryClient.setQueryData(ME_QUERY_KEY, null)
         queryClient.removeQueries({ queryKey: ['reservations'] })

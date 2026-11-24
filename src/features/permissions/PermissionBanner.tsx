@@ -6,7 +6,7 @@ import { useAuth } from '@/features/auth/auth-context'
 import { useLocation } from '@/features/location/location-context'
 import { t, type MessageKey } from '@/i18n'
 import { isNativeApp } from '@/lib/platform'
-import { currentSubscription, enablePush, pushSupported } from '@/lib/push'
+import { currentSubscription, enablePush, nativePermission, pushSupported } from '@/lib/push'
 import { cn } from '@/lib/utils'
 
 type Need = 'location' | 'notifications' | 'camera'
@@ -78,8 +78,13 @@ export function PermissionBanner() {
     // been turned off. Only when the browser can't tell, a device position means it's fine.
     const geo = await queryLocationPermission()
     next.location = geo === 'granted' || (geo === 'unknown' && isDeviceLocation) ? 'ok' : geo === 'denied' ? 'denied' : 'ask'
-    // Notifications: web push for signed-in users only.
-    if (user && !isNativeApp()) {
+    // Notifications for signed-in users: native push in the iOS app, web push in browsers.
+    if (user && isNativeApp()) {
+      if (pushSupported()) {
+        const permission = await nativePermission().catch(() => 'prompt' as const)
+        next.notifications = permission === 'granted' ? 'ok' : permission === 'denied' ? 'denied' : 'ask'
+      }
+    } else if (user) {
       if (isIosBrowserTab()) next.notifications = 'ios-install'
       else if (!pushSupported()) next.notifications = 'ok'
       else if (Notification.permission === 'denied') next.notifications = 'denied'

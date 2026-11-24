@@ -577,7 +577,7 @@ export const en = {
   'pushPrompt.later': 'Not now',
   'profile.pushNotifications': 'Notifications on this phone',
   'profile.pushUnsupported': 'This browser doesn’t support notifications. On iPhone, first add Foodnesi to your Home Screen.',
-  'profile.pushInApp': 'Lock-screen notifications in the iOS app are coming soon. Until then you’ll get them in the app (bell) and by email.',
+  'profile.pushInApp': 'Lock-screen notifications in the Android app are coming soon. Until then you’ll get them in the app (bell) and by email.',
   'profile.pushDisabled': 'Phone notifications haven’t been turned on on the server yet.',
   'profile.pushDenied': 'Notifications are blocked in your browser settings.',
   'profile.emailNotifications': 'Email notifications',

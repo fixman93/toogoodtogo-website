@@ -31,6 +31,17 @@ const schema = z.object({
   VAPID_PUBLIC_KEY: z.string().optional(),
   VAPID_PRIVATE_KEY: z.string().optional(),
   VAPID_SUBJECT: z.string().default('mailto:civcicboris93@gmail.com'),
+  /**
+   * Native push to the iOS app (APNs, token auth). Apple Developer → Keys → a key
+   * with "Apple Push Notifications service"; the .p8 file can be downloaded once.
+   * APNS_PRIVATE_KEY = its contents (newlines may be written as \n), or
+   * APNS_KEY_FILE = path to the .p8. Without them the app only gets in-app notifications.
+   */
+  APNS_KEY_ID: z.preprocess((v) => (v === '' ? undefined : v), z.string().optional()),
+  APNS_TEAM_ID: z.preprocess((v) => (v === '' ? undefined : v), z.string().optional()),
+  APNS_BUNDLE_ID: z.string().default('com.foodnesi.app'),
+  APNS_PRIVATE_KEY: z.preprocess((v) => (v === '' ? undefined : v), z.string().optional()),
+  APNS_KEY_FILE: z.preprocess((v) => (v === '' ? undefined : v), z.string().optional()),
   /** E-mail via MailerSend (optional). Without it e-mails are only logged. */
   MAILERSEND_API_KEY: z.string().optional(),
   /** Sender — its domain must be verified in MailerSend. */
