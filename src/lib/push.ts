@@ -44,8 +44,8 @@ function registerDevice(): Promise<string | null> {
 }
 
 async function enableNativePush(): Promise<PushResult> {
-  const { native } = await pushApi.key()
-  if (!native) return 'server-disabled'
+  // Always ask iOS and register the phone, even if the server can't send yet (no APNs
+  // key): the token is stored, and push starts working once the server is configured.
   let { receive } = await PushNotifications.checkPermissions()
   if (receive === 'prompt' || receive === 'prompt-with-rationale') receive = (await PushNotifications.requestPermissions()).receive
   if (receive !== 'granted') return 'denied'
