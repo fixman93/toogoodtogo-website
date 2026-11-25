@@ -10,6 +10,7 @@ import { monthOf, partnerStatement } from './statement.service.js'
 vi.mock('./payment.service.js', () => ({
   paymentsConfigured: () => true,
   assertPaymentsAvailable: vi.fn(),
+  minOnlineAmountMinor: (currency: string) => ({ EUR: 100, BAM: 200, RSD: 12000 })[currency] ?? 100,
   createCheckout: vi.fn(async (r: { id: string }) => ({ id: `cs_test_${r.id}`, url: `https://checkout.stripe.test/${r.id}` })),
   retrieveCheckout: vi.fn(),
   closeCheckout: vi.fn(async (id: string) => ({ id, status: 'expired', payment_status: 'unpaid' })),
@@ -138,6 +139,16 @@ describe('online prepayment (Stripe)', () => {
     const { customer, offer } = await onlineSetup()
     await reservationService.create({ offerId: offer.id, quantity: 1, fulfillment: 'pickup', client: 'app' }, customer.actor)
     expect(vi.mocked(payments.createCheckout).mock.calls[0][1]).toMatchObject({ client: 'app' })
+  })
+
+  it('refuses amounts below the card minimum with a clear message, and keeps the bags on sale', async () => {
+    const customer = await makeCustomer()
+    const partner = await makePartner({ payment: 'online' })
+    const offer = await makeOffer(partner.business, { priceMinor: 5000 })
+    await Offer.updateOne({ _id: offer.id }, { $set: { currency: 'RSD' } })
+    await expect(reservationService.create({ offerId: offer.id, quantity: 1, fulfillment: 'pickup' }, customer.actor)).rejects.toMatchObject({ code: 'AMOUNT_TOO_SMALL' })
+    expect(await stock(offer.id)).toBe(10)
+    expect(payments.createCheckout).not.toHaveBeenCalled()
   })
 
   it('keeps paying in the shop where the platform approved it', async () => {

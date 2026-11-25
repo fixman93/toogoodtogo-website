@@ -216,8 +216,18 @@ export async function create(input: CreateReservationInput, actor: Actor) {
     const deliveryFeeMinor = delivery ? (delivery.freeFromMinor != null && totalMinor >= delivery.freeFromMinor ? 0 : delivery.feeMinor) : 0
     // Nothing to pay (e.g. a free reward bag) → confirmed right away, also at prepaid locations.
     const payNow = prepaid && totalMinor + deliveryFeeMinor > 0
-    // Rolls the stock back right away when Stripe isn't set up.
-    if (payNow) payments.assertPaymentsAvailable()
+    // Rolls the stock back right away when Stripe isn't set up, or the amount is below
+    // what card payments allow (Stripe: ≈ €0.50) — a clear message instead of a failed payment page.
+    if (payNow) {
+      payments.assertPaymentsAvailable()
+      const min = payments.minOnlineAmountMinor(offer.currency)
+      if (totalMinor + deliveryFeeMinor < min) {
+        throw ApiError.badRequest(
+          `Iznos je premali za plaćanje karticom (najmanje ${(min / 100).toFixed(2).replace('.', ',')} ${offer.currency === 'BAM' ? 'KM' : offer.currency}). Uzmi više kesa ili izaberi drugu ponudu.`,
+          'AMOUNT_TOO_SMALL',
+        )
+      }
+    }
 
     const [created] = await Reservation.create(
       [
