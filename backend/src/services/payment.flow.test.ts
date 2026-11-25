@@ -10,7 +10,7 @@ import { monthOf, partnerStatement } from './statement.service.js'
 vi.mock('./payment.service.js', () => ({
   paymentsConfigured: () => true,
   assertPaymentsAvailable: vi.fn(),
-  minOnlineAmountMinor: (currency: string) => ({ EUR: 100, BAM: 200, RSD: 12000 })[currency] ?? 100,
+  minOnlineAmountMinor: (currency: string) => ({ EUR: 50, BAM: 100, RSD: 6000 })[currency] ?? 50,
   createCheckout: vi.fn(async (r: { id: string }) => ({ id: `cs_test_${r.id}`, url: `https://checkout.stripe.test/${r.id}` })),
   retrieveCheckout: vi.fn(),
   closeCheckout: vi.fn(async (id: string) => ({ id, status: 'expired', payment_status: 'unpaid' })),

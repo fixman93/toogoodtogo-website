@@ -22,11 +22,11 @@ function stripe() {
 }
 
 /**
- * Smallest online payment: €1 or its equivalent (Stripe itself needs ≈ €0.50).
+ * Smallest online payment: €0.50 / 1 KM (Stripe's own minimum is ≈ €0.50).
  * Minor units — 100 = 1,00 (cents / feninga / para / deni).
  */
-const MIN_ONLINE_MINOR: Record<string, number> = { EUR: 100, BAM: 200, RSD: 12000, MKD: 6200 }
-export const minOnlineAmountMinor = (currency: string) => MIN_ONLINE_MINOR[currency.toUpperCase()] ?? 100
+const MIN_ONLINE_MINOR: Record<string, number> = { EUR: 50, BAM: 100, RSD: 6000, MKD: 3200 }
+export const minOnlineAmountMinor = (currency: string) => MIN_ONLINE_MINOR[currency.toUpperCase()] ?? 50
 
 /** Throws 503 before any stock is touched when online payment can't work. */
 export function assertPaymentsAvailable() {
