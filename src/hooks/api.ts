@@ -626,6 +626,15 @@ export function useSuggestion(businessId: string | undefined, date: string | und
   })
 }
 
+/** Every sale of the month: the partner's own, or one partner's (finance, `ownerId`). Loaded when shown. */
+export function useStatementSales(month: string, options: { ownerId?: string; enabled?: boolean } = {}) {
+  return useQuery({
+    queryKey: options.ownerId ? ['admin', 'statement', 'sales', options.ownerId, month] : ['partner', 'statement', 'sales', month],
+    queryFn: () => (options.ownerId ? adminApi.partnerSales(options.ownerId, month) : partnerApi.statementSales(month)),
+    enabled: options.enabled ?? true,
+  })
+}
+
 export function usePartnerStatement(month: string) {
   return useQuery({ queryKey: ['partner', 'statement', month], queryFn: () => partnerApi.statement(month) })
 }

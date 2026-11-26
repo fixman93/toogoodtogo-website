@@ -77,6 +77,12 @@ export async function statement(req: Request, res: Response) {
   ok(res, await statementService.partnerStatement(currentUser(req), m))
 }
 
+/** Every collected sale of the month: price, payment, commission, the partner's share. */
+export async function statementSales(req: Request, res: Response) {
+  const { month: m } = z.object({ month }).parse(req.query)
+  ok(res, await statementService.salesFor(currentUser(req).id, m))
+}
+
 /** Months the partner hasn't settled yet. */
 export async function outstanding(req: Request, res: Response) {
   ok(res, await statementService.outstanding(currentUser(req).id))

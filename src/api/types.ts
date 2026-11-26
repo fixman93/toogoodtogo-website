@@ -727,7 +727,39 @@ export interface StatementTotals {
   boostMinor?: number
   /** Prepaid online by customers (bags + delivery): collected by the platform, paid out to the partner. */
   onlinePaidMinor?: number
+  /** Paid in the shop / to the courier (bags + delivery): already with the partner. */
+  collectedInShopMinor?: number
+  onlineOrders?: number
+  shopOrders?: number
+  /** Delivery fees: no commission, entirely the partner's. */
+  deliveryFeesMinor?: number
+  /** Partner's earnings: gross − commission + delivery. */
+  partnerEarningsMinor?: number
   balanceMinor: number
+}
+
+/** One collected sale in the monthly statement (GET /partner/statements/sales). */
+export interface StatementSale {
+  id: string
+  code: string
+  collectedAt: string
+  timezone: string
+  businessName: string
+  offerTitle: string
+  quantity: number
+  currency: string
+  /** What the customer paid for the bags (after every discount). */
+  paidMinor: number
+  discountMinor: number
+  discountFundedBy: 'platform' | 'partner' | null
+  promoCode: string | null
+  grossMinor: number
+  rate: number
+  commissionMinor: number
+  deliveryFeeMinor: number
+  partnerShareMinor: number
+  payment: 'online' | 'shop'
+  collectedVia: 'qr' | 'code' | 'list' | 'customer' | null
 }
 
 export interface StatementLine extends StatementTotals {

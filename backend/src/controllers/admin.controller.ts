@@ -91,6 +91,11 @@ export async function platformStatement(req: Request, res: Response) {
   ok(res, await statementService.platformStatement(monthQuery.parse(req.query).month))
 }
 
+/** Finance: one partner's sales of a month (same detail the partner sees). */
+export async function partnerSales(req: Request, res: Response) {
+  ok(res, await statementService.salesFor(idParams.parse(req.params).id, monthQuery.parse(req.query).month))
+}
+
 export async function outstanding(_req: Request, res: Response) {
   ok(res, await statementService.outstanding())
 }

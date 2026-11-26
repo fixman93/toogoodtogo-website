@@ -28,6 +28,14 @@ export function createApp() {
   app.post('/api/stripe/webhook', express.raw({ type: 'application/json', limit: '1mb' }), handleStripeWebhook)
   app.use(express.json({ limit: '100kb' }))
 
+  // API responses depend on who is signed in, and some carry a renewed session token.
+  // Never let the browser (or the iOS web view) cache them: a revalidated 304 would replay
+  // an old response's headers — another account's X-Session-Token — and switch accounts.
+  app.use('/api', (_req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store')
+    res.vary('Authorization')
+    next()
+  })
   app.use('/api', apiRouter)
 
   app.use(notFoundHandler)

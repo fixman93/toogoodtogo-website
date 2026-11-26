@@ -7,6 +7,8 @@ const TOKEN_KEY = 'foodnesi.token'
 
 /** Kept until sign-out (or until the session expires after a long time without use). */
 export const tokenStorage = {
+  /** localStorage key — other tabs watch it (see AuthProvider) to follow sign-in/out and account switches. */
+  key: TOKEN_KEY,
   get: () => {
     try {
       return localStorage.getItem(TOKEN_KEY)
@@ -60,6 +62,15 @@ api.interceptors.request.use((config) => {
   return config
 })
 
+/** Account a session token belongs to (JWT `sub`), or null. */
+export function accountOf(token: string | null) {
+  try {
+    return token ? ((JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))) as { sub?: string }).sub ?? null) : null
+  } catch {
+    return null
+  }
+}
+
 /** 401 codes that mean the session itself is invalid (not e.g. "wrong password" in a form). */
 const SESSION_ERRORS = new Set(['UNAUTHORIZED', 'INVALID_TOKEN', 'SESSION_EXPIRED', 'USER_NOT_FOUND'])
 
@@ -68,9 +79,19 @@ api.interceptors.response.use(
     // Sliding session: the API sends a fresh token about once a day while the app is used.
     // Only when the request was sent with the token still stored: a late response from before a
     // sign-out or an account switch must not bring back the previous account's session.
+    // And only for the same account: a cached/replayed response may carry another account's token.
     const renewed = response.headers['x-session-token']
     const current = tokenStorage.get()
-    if (typeof renewed === 'string' && renewed && current && response.config.headers?.Authorization === `Bearer ${current}`) tokenStorage.set(renewed)
+    if (
+      typeof renewed === 'string' &&
+      renewed &&
+      current &&
+      response.config.headers?.Authorization === `Bearer ${current}` &&
+      accountOf(renewed) !== null &&
+      accountOf(renewed) === accountOf(current)
+    ) {
+      tokenStorage.set(renewed)
+    }
     return response
   },
   (error: AxiosError<ApiErrorBody>) => {

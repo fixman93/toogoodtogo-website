@@ -7,6 +7,7 @@ import { Card } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { PartnerPageShell } from '@/features/business/PartnerPageShell'
+import { PartnerEarnings, StatementSales } from '@/features/business/PartnerEarnings'
 import { useOutstanding, usePartnerStatement } from '@/hooks/api'
 import { activeLocale, t } from '@/i18n'
 import { formatDate, formatMoney } from '@/lib/format'
@@ -155,6 +156,9 @@ function MyOpenMonths({ onOpen }: { onOpen: (month: string) => void }) {
 function Statement() {
   const [month, setMonth] = useState(currentMonth())
   const { data, isLoading, isError, refetch } = usePartnerStatement(month)
+  // One commission for all locations (the usual case, 20%) → show it in the labels.
+  const rates = new Set(data?.businesses.filter((b) => b.orders > 0).map((b) => b.rate))
+  const rate = rates.size === 1 ? [...rates][0] : rates.size === 0 ? data?.businesses[0]?.rate : undefined
   return (
     <div className="space-y-4">
       <MyOpenMonths onOpen={setMonth} />
@@ -171,8 +175,9 @@ function Statement() {
       ) : (
         <>
           <Card className="space-y-4 p-5">
-            <StatementSummary s={data} currency={data.currency} />
+            <PartnerEarnings s={data} currency={data.currency} rate={rate} />
             <SettlementInfo s={data} payments={data.payments} currency={data.currency} />
+            <StatementSales month={month} count={data.orders} />
           </Card>
           <div className="grid gap-3 lg:grid-cols-2">
             {!!data.boosts?.length && (
@@ -200,8 +205,8 @@ function Statement() {
               .filter((b) => b.orders > 0 || !!b.boostMinor)
               .map((b) => (
                 <Card key={b.businessId} className="p-4">
-                  <p className="mb-1 font-bold">{b.name}</p>
-                  <StatementSummary s={b} rate={b.rate} currency={data.currency} />
+                  <p className="mb-2 font-bold">{b.name}</p>
+                  <PartnerEarnings s={b} rate={b.rate} currency={data.currency} />
                 </Card>
               ))}
           </div>

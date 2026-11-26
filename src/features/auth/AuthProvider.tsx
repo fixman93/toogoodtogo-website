@@ -1,7 +1,7 @@
-import { useCallback, useMemo, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, type ReactNode } from 'react'
 import { forgetDevice } from '@/lib/push'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { tokenStorage } from '@/api/client'
+import { accountOf, tokenStorage } from '@/api/client'
 import { authApi } from '@/api/services'
 import { LEGAL_VERSIONS } from '@/config/legal'
 import { market } from '@/config/markets'
@@ -20,6 +20,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     refetchOnWindowFocus: true,
     retry: false,
   })
+
+  // All tabs share one session token. Signing in as someone else (or out) in another tab
+  // replaced it, so this tab would keep showing the old account while sending the new
+  // account's token (e.g. an admin screen answering "no permission"). Reload to match.
+  useEffect(() => {
+    // The daily token renewal keeps the same account (accountOf = JWT `sub`).
+    const onStorage = (e: StorageEvent) => {
+      if (e.key !== tokenStorage.key && e.key !== null) return
+      if (e.key === null || accountOf(e.oldValue) !== accountOf(e.newValue)) window.location.reload()
+    }
+    window.addEventListener('storage', onStorage)
+    return () => window.removeEventListener('storage', onStorage)
+  }, [])
 
   const onAuthenticated = useCallback(
     ({ token, user }: AuthResult) => {

@@ -25,6 +25,7 @@ adminRoutes.get('/audit', requirePermission('audit.view'), c.listAudit)
 adminRoutes.get('/support', requirePermission('support.manage'), adminTickets)
 adminRoutes.get('/statements', requirePermission('finance.view'), c.platformStatement)
 adminRoutes.get('/statements/outstanding', requirePermission('finance.view'), c.outstanding)
+adminRoutes.get('/partners/:id/sales', requirePermission('finance.view'), c.partnerSales)
 // Confirm what a partner paid (or what the platform paid out) for a month.
 adminRoutes.post('/payments', requirePermission('finance.manage'), c.recordPayment)
 adminRoutes.delete('/payments/:id', requirePermission('finance.manage'), c.deletePayment)

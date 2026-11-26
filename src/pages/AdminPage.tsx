@@ -59,6 +59,7 @@ import { PromotionsManager } from '@/features/promotions/PromotionsManager'
 import { RewardsTab } from '@/features/admin/RewardsTab'
 import { DonationTable } from '@/pages/partner/DonationsPage'
 import { OpenMonths, SettlementInfo, StatementSummary } from '@/pages/partner/StatementPage'
+import { StatementSales } from '@/features/business/PartnerEarnings'
 import { ConfirmDelete } from '@/components/common/ConfirmDelete'
 import { NoteItem } from '@/features/business/StandingNotice'
 import { cn } from '@/lib/utils'
@@ -1075,6 +1076,7 @@ function FinancePartnerRow({ p, month }: { p: PlatformStatementPartner; month: s
           <li className="px-1 text-xs text-muted-foreground">{t('finance.rateFrozen')}</li>
         </ul>
       )}
+      <StatementSales month={month} count={p.orders} ownerId={p.ownerId} />
     </li>
   )
 }

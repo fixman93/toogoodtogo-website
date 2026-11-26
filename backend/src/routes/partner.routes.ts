@@ -16,6 +16,7 @@ partnerRoutes.post('/donations', ...owner, c.createDonation)
 partnerRoutes.delete('/donations/:id', ...owner, c.deleteDonation)
 partnerRoutes.get('/statements', ...owner, c.statement)
 partnerRoutes.get('/statements/outstanding', ...owner, c.outstanding)
+partnerRoutes.get('/statements/sales', ...owner, c.statementSales)
 partnerRoutes.get('/standing', ...owner, c.standing)
 partnerRoutes.get('/integrity', ...owner, c.integrity)
 // Staff: who works where (one screen for all locations).

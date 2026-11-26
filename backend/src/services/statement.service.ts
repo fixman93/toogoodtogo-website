@@ -51,6 +51,15 @@ interface Line {
   boostMinor: number
   /** Prepaid online (bags + delivery), collected by the platform for the partner. */
   onlinePaidMinor: number
+  /** Paid in the shop / to the courier (bags + delivery): the money is already with the partner. */
+  collectedInShopMinor: number
+  /** Orders paid by card vs. in the shop. */
+  onlineOrders: number
+  shopOrders: number
+  /** Delivery fees: no commission, entirely the partner's. */
+  deliveryFeesMinor: number
+  /** Partner's earnings: gross − commission + delivery (default 80% of gross). */
+  partnerEarningsMinor: number
   balanceMinor: number
 }
 
@@ -65,6 +74,8 @@ interface Agg {
   /** Gross of older reservations without a frozen rate (use the location's current rate). */
   unratedGross: number
   onlinePaid: number
+  onlineOrders: number
+  deliveryFees: number
 }
 
 /**
@@ -97,6 +108,8 @@ function aggregate(match: Record<string, unknown>, options: { byMonth?: boolean;
             ],
           },
         },
+        onlineOrders: { $sum: { $cond: [{ $and: [{ $eq: ['$payment.method', 'online'] }, { $eq: ['$payment.status', 'paid'] }] }, 1, 0] } },
+        deliveryFees: { $sum: { $ifNull: ['$delivery.feeMinor', 0] } },
       },
     },
   ])
@@ -121,19 +134,29 @@ function toLine(b: BusinessRow, r?: Agg, boostMinor = 0): Line {
   const platformDiscount = r?.platformDiscount ?? 0
   const commission = Math.round((r?.ratedCommission ?? 0) + (r?.unratedGross ?? 0) * rate)
   const onlinePaid = r?.onlinePaid ?? 0
+  const deliveryFees = r?.deliveryFees ?? 0
+  const gross = revenue + platformDiscount
+  const orders = r?.orders ?? 0
+  const onlineOrders = r?.onlineOrders ?? 0
   return {
     businessId: b._id.toString(),
     name: b.name,
     currency: b.currency,
     rate,
     bags: r?.bags ?? 0,
-    orders: r?.orders ?? 0,
+    orders,
     revenueMinor: revenue,
     platformDiscountMinor: platformDiscount,
-    grossMinor: revenue + platformDiscount,
+    grossMinor: gross,
     commissionMinor: commission,
     boostMinor,
     onlinePaidMinor: onlinePaid,
+    // Everything the customers paid that didn't go through the platform.
+    collectedInShopMinor: revenue + deliveryFees - onlinePaid,
+    onlineOrders,
+    shopOrders: orders - onlineOrders,
+    deliveryFeesMinor: deliveryFees,
+    partnerEarningsMinor: gross - commission + deliveryFees,
     balanceMinor: commission - platformDiscount + boostMinor - onlinePaid,
   }
 }
@@ -162,6 +185,11 @@ const totals = (items: Line[]) => ({
   commissionMinor: sum(items, 'commissionMinor'),
   boostMinor: sum(items, 'boostMinor'),
   onlinePaidMinor: sum(items, 'onlinePaidMinor'),
+  collectedInShopMinor: sum(items, 'collectedInShopMinor'),
+  onlineOrders: sum(items, 'onlineOrders'),
+  shopOrders: sum(items, 'shopOrders'),
+  deliveryFeesMinor: sum(items, 'deliveryFeesMinor'),
+  partnerEarningsMinor: sum(items, 'partnerEarningsMinor'),
   balanceMinor: sum(items, 'balanceMinor'),
 })
 
@@ -389,4 +417,53 @@ export async function setCommission(businessId: string, rate: number | null) {
   const business = await Business.findByIdAndUpdate(businessId, rate == null ? { $unset: { commissionRate: 1 } } : { $set: { commissionRate: rate } }, { new: true })
   if (!business) throw ApiError.notFound('Lokal nije pronađen.')
   return { businessId: business.id as string, commissionRate: business.commissionRate ?? null }
+}
+
+/**
+ * Every collected sale of one owner in a month, with the same math as the
+ * statement (frozen commission rate, platform-funded discounts credited):
+ * what the customer paid, how, the commission and the partner's share.
+ */
+export async function salesFor(ownerId: string, month: string) {
+  const { start, end } = monthWindow(month)
+  const businesses = await Business.find({ owner: ownerId }).select(BUSINESS_FIELDS).lean()
+  const byId = new Map(businesses.map((b) => [b._id.toString(), b]))
+  const rows = await Reservation.find({ business: { $in: businesses.map((b) => b._id) }, status: 'collected', collectedAt: { $gte: start, $lt: end } })
+    .select('business code quantity offerTitle unitPriceMinor totalMinor discountMinor discountFundedBy promoCode commissionRate currency collectedAt collectedVia timezone payment.method payment.status delivery.feeMinor')
+    .sort({ collectedAt: 1 })
+    .limit(5000)
+    .lean()
+  return rows
+    .filter((r) => monthOf(r.collectedAt!, r.timezone) === month)
+    .map((r) => {
+      const b = byId.get(r.business.toString())!
+      const rate = r.commissionRate ?? b.commissionRate ?? marketFor(b.address.countryCode).commissionRate
+      const platformDiscount = r.discountFundedBy === 'platform' ? r.discountMinor : 0
+      const gross = r.totalMinor + platformDiscount
+      const commission = Math.round(gross * rate)
+      const deliveryFee = r.delivery?.feeMinor ?? 0
+      const online = r.payment.method === 'online' && r.payment.status === 'paid'
+      return {
+        id: r._id.toString(),
+        code: r.code,
+        collectedAt: r.collectedAt!.toISOString(),
+        timezone: r.timezone,
+        businessName: b.name,
+        offerTitle: r.offerTitle,
+        quantity: r.quantity,
+        currency: r.currency,
+        /** What the customer paid for the bags (after every discount). */
+        paidMinor: r.totalMinor,
+        discountMinor: r.discountMinor ?? 0,
+        discountFundedBy: r.discountFundedBy ?? null,
+        promoCode: r.promoCode ?? null,
+        grossMinor: gross,
+        rate,
+        commissionMinor: commission,
+        deliveryFeeMinor: deliveryFee,
+        partnerShareMinor: gross - commission + deliveryFee,
+        payment: online ? ('online' as const) : ('shop' as const),
+        collectedVia: r.collectedVia ?? null,
+      }
+    })
 }

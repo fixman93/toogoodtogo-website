@@ -154,7 +154,12 @@ export async function create(input: CreateReservationInput, actor: Actor) {
   const welcomePercent = input.promoCode ? null : await welcomeDiscountPercent(actor.id)
   // Customers prepay online unless the platform approved paying in the shop for this location.
   const offerRef = await Offer.findById(offerId).select('business').lean()
-  const seller = offerRef && (await Business.findById(offerRef.business).select('payAtPickup').lean())
+  const seller = offerRef && (await Business.findById(offerRef.business).select('payAtPickup owner').lean())
+  // The owner and staff of a location can't buy its own bags: no self-made sales,
+  // commission, points or reviews (and no customer notifications on the shop's phone).
+  if (seller && (seller.owner.toString() === actor.id || (actor.staffOf ?? []).includes(seller._id.toString()))) {
+    throw ApiError.forbidden('Ne možeš da rezervišeš kese iz svog lokala. Za probu koristi poseban nalog kupca.', 'OWN_BUSINESS')
+  }
   const prepaid = !seller || paymentModeOf(seller) === 'online'
   const holdUntil = () => new Date(Date.now() + env.PAYMENT_HOLD_MINUTES * 60_000)
 
@@ -494,9 +499,11 @@ export async function list(query: ReservationListQuery, actor: Actor) {
 async function loadAuthorized(id: string, actor: Actor): Promise<{ reservation: ReservationDoc; isStaff: boolean }> {
   const reservation = await Reservation.findById(id)
   if (!reservation) throw ApiError.notFound('Rezervacija nije pronađena.')
-  if (reservation.user.toString() === actor.id) return { reservation, isStaff: isAdmin(actor) }
+  // Staff rights come from the location, also when the same account is the customer
+  // (older self-reservations): the shop can still hand the bag over.
   const business = await Business.findById(reservation.business)
   const isStaff = !!business && worksAt(business, actor)
+  if (reservation.user.toString() === actor.id) return { reservation, isStaff }
   if (!isStaff) throw ApiError.notFound('Rezervacija nije pronađena.')
   return { reservation, isStaff }
 }

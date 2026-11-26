@@ -151,6 +151,23 @@ describe('online prepayment (Stripe)', () => {
     expect(payments.createCheckout).not.toHaveBeenCalled()
   })
 
+  it("doesn't let a partner or their staff reserve their own location's bags", async () => {
+    const { partner, offer } = await onlineSetup()
+    await expect(reservationService.create({ offerId: offer.id, quantity: 1, fulfillment: 'pickup' }, partner.actor)).rejects.toMatchObject({ code: 'OWN_BUSINESS' })
+    const staff = await makeCustomer()
+    const staffActor = { ...staff.actor, role: 'staff' as const, staffOf: [partner.business.id as string] }
+    await expect(reservationService.create({ offerId: offer.id, quantity: 1, fulfillment: 'pickup' }, staffActor)).rejects.toMatchObject({ code: 'OWN_BUSINESS' })
+    expect(await stock(offer.id)).toBe(10)
+  })
+
+  it('lets the shop hand over a reservation its own account made earlier (before self-reservations were blocked)', async () => {
+    const { partner, offer } = await onlineSetup()
+    const r = await reservationService.create({ offerId: offer.id, quantity: 1, fulfillment: 'pickup' }, (await makeCustomer()).actor)
+    await reservationService.confirmPayment(r.id, `cs_test_${r.id}`, 'pi_self')
+    await Reservation.updateOne({ _id: r.id }, { $set: { user: partner.user._id } })
+    expect((await reservationService.collect(r.id, partner.actor)).status).toBe('collected')
+  })
+
   it('keeps paying in the shop where the platform approved it', async () => {
     const customer = await makeCustomer()
     const partner = await makePartner({ payment: 'pay_at_pickup' })
