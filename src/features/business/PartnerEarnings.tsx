@@ -1,75 +1,146 @@
-import { useState } from 'react'
-import { ChevronDown, Download, Loader2 } from 'lucide-react'
-import type { StatementSale, StatementTotals } from '@/api/types'
+import { useState, type ReactNode } from 'react'
+import { ArrowRight, ChevronDown, CreditCard, Download, Loader2, Store } from 'lucide-react'
+import type { StatementSale, StatementSplit, StatementTotals } from '@/api/types'
 import { Button } from '@/components/ui/button'
 import { useStatementSales } from '@/hooks/api'
-import { t } from '@/i18n'
+import { t, type MessageKey } from '@/i18n'
 import { formatDate, formatMoney, formatTime } from '@/lib/format'
 import { cn } from '@/lib/utils'
 
 const pct = (rate: number) => `${Math.round(rate * 1000) / 10}%`
 
-function Row({ label, value, currency, sub, strong, tone }: { label: string; value: number; currency: string; sub?: string; strong?: boolean; tone?: 'good' | 'minus' }) {
+/** Who reads it: the partner ("tvoje"), Foodnesi's finance about one partner ("partneru"), or the whole platform ("partnerima"). */
+export type Audience = 'partner' | 'admin' | 'platform'
+const tt = (key: string, audience: Audience, vars?: Record<string, string | number>) => t(`${key}.${audience}` as MessageKey, vars)
+
+const EMPTY: StatementSplit = { orders: 0, bags: 0, paidMinor: 0, grossMinor: 0, platformDiscountMinor: 0, deliveryMinor: 0, commissionMinor: 0, partnerMinor: 0, settleMinor: 0 }
+
+/** Phone: a row (label left, amount right) so long amounts always fit. Wider screens: a tile. */
+function Tile({ label, value, sub, tone }: { label: string; value: string; sub?: string; tone?: 'partner' | 'platform' }) {
   return (
-    <div className={cn('flex items-start justify-between gap-3 py-2', strong && 'text-base font-extrabold')}>
-      <dt className={cn(!strong && 'text-muted-foreground')}>
-        {label}
-        {sub && <span className="block text-xs font-normal text-muted-foreground">{sub}</span>}
-      </dt>
-      <dd className={cn('shrink-0 tabular-nums', tone === 'good' && 'text-success')}>
-        {tone === 'minus' && value > 0 ? '−' : ''}
-        {formatMoney(value, currency)}
-      </dd>
+    <div className={cn('flex items-center justify-between gap-3 rounded-2xl border px-4 py-3 sm:block sm:p-4', tone === 'partner' && 'border-success/40 bg-success/8', tone === 'platform' && 'bg-muted/50')}>
+      <div className="min-w-0">
+        <p className="text-sm font-semibold text-muted-foreground sm:text-xs">{label}</p>
+        {sub && <p className="text-xs text-muted-foreground sm:hidden">{sub}</p>}
+      </div>
+      <p className={cn('shrink-0 text-lg font-extrabold whitespace-nowrap tabular-nums sm:mt-0.5 sm:text-xl', tone === 'partner' && 'text-success')}>{value}</p>
+      {sub && <p className="hidden text-xs text-muted-foreground sm:block">{sub}</p>}
     </div>
   )
 }
 
+function Line({ label, value, strong, tone }: { label: ReactNode; value: string; strong?: boolean; tone?: 'good' | 'bad' }) {
+  return (
+    <div className={cn('flex items-baseline justify-between gap-3 py-1.5', strong && 'font-bold')}>
+      <dt className={cn(!strong && 'text-muted-foreground')}>{label}</dt>
+      <dd className={cn('shrink-0 tabular-nums', tone === 'good' && 'text-success', tone === 'bad' && 'text-destructive')}>{value}</dd>
+    </div>
+  )
+}
+
+/** One payment channel: what was sold, how it splits, where the money is and who owes whom. */
+function ChannelCard({ channel, split, currency, audience }: { channel: 'card' | 'shop'; split: StatementSplit; currency: string; audience: Audience }) {
+  const money = (minor: number) => formatMoney(minor, currency)
+  const Icon = channel === 'card' ? CreditCard : Store
+  // Card: Foodnesi holds the money and owes the partner. Shop: the partner holds it and owes the
+  // commission — unless Foodnesi-paid discounts were bigger, then Foodnesi owes (negative).
+  const foodnesiOwes = channel === 'card' ? split.settleMinor : -split.settleMinor
+  return (
+    <section className={cn('space-y-2 rounded-2xl border p-4', split.orders === 0 && 'opacity-60')}>
+      <h4 className="flex items-center gap-2 font-bold">
+        <Icon className="size-4 text-primary" />
+        {t(`earn.ch.${channel}`)}
+      </h4>
+      <p className="text-xs text-muted-foreground">
+        {t('statement.ordersCount', { count: split.orders })} · {t('offer.bags', { count: split.bags })}
+      </p>
+      <dl className="divide-y text-sm">
+        <Line label={t('earn.sold')} value={money(split.grossMinor + split.deliveryMinor)} />
+        <Line label={tt('earn.part', audience)} value={money(split.partnerMinor)} tone="good" />
+        <Line label={t('earn.foodnesi')} value={money(split.commissionMinor)} />
+        <Line label={t('earn.moneyAt')} value={t(channel === 'card' ? 'earn.at.foodnesi' : `earn.at.partner.${audience}` as MessageKey)} />
+      </dl>
+      {split.orders > 0 && (
+        <p className={cn('flex items-center justify-between gap-2 rounded-xl px-3 py-2 text-sm font-bold', foodnesiOwes >= 0 ? 'bg-success/10 text-success' : 'bg-destructive/10 text-destructive')}>
+          <span>{foodnesiOwes >= 0 ? tt('earn.owes.foodnesi', audience) : tt('earn.owes.partner', audience)}</span>
+          <span className="tabular-nums">{money(Math.abs(foodnesiOwes))}</span>
+        </p>
+      )}
+      {(!!split.platformDiscountMinor || !!split.deliveryMinor) && (
+        <p className="text-xs text-muted-foreground">
+          {!!split.platformDiscountMinor && tt('earn.discountNote', audience, { amount: money(split.platformDiscountMinor) })}
+          {!!split.platformDiscountMinor && !!split.deliveryMinor && ' '}
+          {!!split.deliveryMinor && tt('earn.deliveryNote', audience, { amount: money(split.deliveryMinor) })}
+        </p>
+      )}
+    </section>
+  )
+}
+
 /**
- * The partner's month in two steps: what they earned (gross − Foodnesi's
- * commission + delivery) and where that money is (paid by card → held by
- * Foodnesi, paid in the shop → already with the partner) → who pays whom.
+ * A partner's month, readable without accounting knowledge:
+ * 1) sold = partner's part + Foodnesi's commission;
+ * 2) the same split by how customers paid (card → Foodnesi has the money, shop → the partner has it);
+ * 3) the final settlement as a short calculation.
  * `rate`: the commission when all locations share one (default 20%).
  */
-export function PartnerEarnings({ s, currency, rate }: { s: StatementTotals; currency: string; rate?: number }) {
-  const earnings = s.partnerEarningsMinor ?? s.grossMinor - s.commissionMinor
-  const card = s.onlinePaidMinor ?? 0
-  const shop = s.collectedInShopMinor ?? s.revenueMinor
+export function PartnerEarnings({ s, currency, rate, audience = 'partner' }: { s: StatementTotals; currency: string; rate?: number; audience?: Audience }) {
+  const money = (minor: number) => formatMoney(minor, currency)
+  const card = s.card ?? EMPTY
+  const shop = s.shop ?? { ...EMPTY, orders: s.orders, bags: s.bags, grossMinor: s.grossMinor, commissionMinor: s.commissionMinor, partnerMinor: s.grossMinor - s.commissionMinor, settleMinor: s.commissionMinor - s.platformDiscountMinor }
+  const sold = s.grossMinor + (s.deliveryFeesMinor ?? 0)
+  const partner = s.partnerEarningsMinor ?? s.grossMinor - s.commissionMinor
   const boosts = s.boostMinor ?? 0
   const payout = -s.balanceMinor
+  const shopFoodnesiOwes = -shop.settleMinor
   return (
     <div className="space-y-4 text-sm">
-      <section>
-        <h3 className="text-xs font-bold tracking-wide text-muted-foreground uppercase">{t('earn.sales')}</h3>
-        <dl className="divide-y">
-          <div className="flex justify-between py-2">
-            <dt className="text-muted-foreground">{t('earn.orders')}</dt>
-            <dd>
-              {t('statement.ordersCount', { count: s.orders })} · {t('offer.bags', { count: s.bags })}
-            </dd>
-          </div>
-          <Row label={t('earn.gross')} value={s.grossMinor} currency={currency} sub={s.platformDiscountMinor ? t('earn.grossHint', { amount: formatMoney(s.platformDiscountMinor, currency) }) : undefined} />
-          <Row label={rate != null ? t('earn.commission', { rate: pct(rate) }) : t('earn.commissionMixed')} value={s.commissionMinor} currency={currency} tone="minus" />
-          {!!s.deliveryFeesMinor && <Row label={t('earn.delivery')} value={s.deliveryFeesMinor} currency={currency} />}
-          <Row label={rate != null ? t('earn.total', { rate: pct(1 - rate) }) : t('earn.totalMixed')} value={earnings} currency={currency} strong tone="good" />
-        </dl>
-      </section>
+      <div className="grid gap-2 sm:grid-cols-3 sm:gap-3">
+        <Tile label={t('earn.sold')} value={money(sold)} sub={t('offer.bags', { count: s.bags })} />
+        <Tile label={tt('earn.part', audience)} value={money(partner)} sub={rate != null ? pct(1 - rate) : undefined} tone="partner" />
+        <Tile label={t('earn.foodnesi')} value={money(s.commissionMinor)} sub={rate != null ? pct(rate) : undefined} tone="platform" />
+      </div>
+      {sold > 0 && <p className="text-center text-xs text-muted-foreground">{tt('earn.equation', audience, { sold: money(sold), part: money(partner), foodnesi: money(s.commissionMinor) })}</p>}
 
-      <section>
-        <h3 className="text-xs font-bold tracking-wide text-muted-foreground uppercase">{t('earn.money')}</h3>
-        <dl className="divide-y">
-          <Row label={t('earn.card')} sub={t('statement.ordersCount', { count: s.onlineOrders ?? 0 })} value={card} currency={currency} />
-          <Row label={t('earn.shop')} sub={t('statement.ordersCount', { count: s.shopOrders ?? s.orders })} value={shop} currency={currency} />
-          {!!boosts && <Row label={t('earn.boosts')} value={boosts} currency={currency} tone="minus" />}
-          <Row
-            label={payout > 0 ? t('earn.payout') : payout < 0 ? t('earn.due') : t('earn.even')}
-            sub={payout > 0 ? t('earn.payoutHint') : payout < 0 ? t('earn.dueHint') : undefined}
-            value={Math.abs(payout)}
-            currency={currency}
-            strong
-            tone={payout > 0 ? 'good' : undefined}
-          />
+      <div className="grid gap-3 sm:grid-cols-2">
+        <ChannelCard channel="card" split={card} currency={currency} audience={audience} />
+        <ChannelCard channel="shop" split={shop} currency={currency} audience={audience} />
+      </div>
+
+      {audience === 'platform' ? (
+        <div className="grid gap-2 sm:grid-cols-3 sm:gap-3">
+          <Tile label={t('earn.platform.discounts')} value={money(s.platformDiscountMinor)} sub={t('earn.platform.discountsHint')} />
+          <Tile label={t('earn.platform.boosts')} value={money(boosts)} sub={t('earn.platform.boostsHint')} />
+          <Tile label={t('earn.platform.net')} value={money(s.platformNetMinor ?? s.commissionMinor - s.platformDiscountMinor + boosts)} sub={t('earn.platform.netHint')} tone="partner" />
+        </div>
+      ) : (
+      <section className="space-y-1 rounded-2xl bg-secondary/60 p-4">
+        <h4 className="font-bold">{t('earn.final')}</h4>
+        <dl>
+          {card.orders > 0 && <Line label={tt('earn.final.card', audience)} value={`+ ${money(card.settleMinor)}`} />}
+          {shop.orders > 0 && (
+            <Line
+              label={shopFoodnesiOwes >= 0 ? tt('earn.final.shopCredit', audience) : tt('earn.final.shop', audience)}
+              value={`${shopFoodnesiOwes >= 0 ? '+' : '−'} ${money(Math.abs(shopFoodnesiOwes))}`}
+            />
+          )}
+          {!!boosts && <Line label={tt('earn.final.boosts', audience)} value={`− ${money(boosts)}`} />}
+          <div className="mt-1 border-t pt-1">
+            <Line
+              strong
+              label={
+                <span className="flex items-center gap-1.5">
+                  <ArrowRight className="size-4" />
+                  {payout > 0 ? tt('earn.result.payout', audience) : payout < 0 ? tt('earn.result.due', audience) : t('earn.result.even')}
+                </span>
+              }
+              value={money(Math.abs(payout))}
+              tone={payout > 0 ? 'good' : payout < 0 ? 'bad' : undefined}
+            />
+          </div>
         </dl>
       </section>
+      )}
     </div>
   )
 }
@@ -159,7 +230,7 @@ export function StatementSales({ month, count, ownerId }: { month: string; count
                   {t('sales.col.paid')} {formatMoney(r.paidMinor, r.currency)}
                   {!!r.discountMinor && ` · ${t('sales.col.discount')} −${formatMoney(r.discountMinor, r.currency)} (${r.discountFundedBy === 'platform' ? t('sales.discount.platform') : t('sales.discount.partner')})`}
                   {' · '}
-                  {t('sales.col.commission')} −{formatMoney(r.commissionMinor, r.currency)} ({pct(r.rate)})
+                  {t('earn.foodnesi')} {formatMoney(r.commissionMinor, r.currency)} ({pct(r.rate)})
                   {!!r.deliveryFeeMinor && ` · ${t('sales.col.delivery')} +${formatMoney(r.deliveryFeeMinor, r.currency)}`}
                 </p>
               </li>

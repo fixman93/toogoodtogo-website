@@ -260,3 +260,71 @@ export async function setPayAtPickup(businessId: string, input: { allowed: boole
   )
   return serializeBusiness(business)
 }
+
+export type CardPaymentFilter = 'all' | 'paid' | 'refunded' | 'unpaid'
+
+/**
+ * Card payment history (Stripe), newest first — super admin only. Every
+ * reservation that went to Stripe Checkout, with the Stripe link for each
+ * payment, plus totals of real (live) money per currency.
+ */
+export async function cardPayments(query: { filter: CardPaymentFilter; q?: string; live: boolean; limit: number }) {
+  const filter: Record<string, unknown> = { 'payment.provider': 'stripe', 'payment.providerReference': { $exists: true } }
+  filter['payment.providerReference'] = { $regex: query.live ? '^cs_live_' : '^cs_' }
+  if (query.filter === 'paid') filter['payment.status'] = 'paid'
+  else if (query.filter === 'refunded') filter['payment.status'] = 'refunded'
+  else if (query.filter === 'unpaid') filter['payment.status'] = { $in: ['pending', 'failed'] }
+  if (query.q) {
+    const rx = new RegExp(escapeRegex(query.q), 'i')
+    const users = await User.find({ $or: [{ email: rx }, { name: rx }] }).select('_id').limit(200).lean()
+    filter.$or = [{ code: rx }, { offerTitle: rx }, { 'payment.paymentIntentId': rx }, { user: { $in: users.map((u) => u._id) } }]
+  }
+  const rows = await Reservation.find(filter).sort({ createdAt: -1 }).limit(query.limit).lean()
+  const [users, businesses] = await Promise.all([
+    User.find({ _id: { $in: rows.map((r) => r.user) } }).select('name email').lean(),
+    Business.find({ _id: { $in: rows.map((r) => r.business) } }).select('name').lean(),
+  ])
+  const userById = new Map(users.map((u) => [u._id.toString(), u]))
+  const businessById = new Map(businesses.map((b) => [b._id.toString(), b.name]))
+
+  // Totals of all live payments (not only this page), per currency.
+  const totals = await Reservation.aggregate<{ _id: string; paid: number; refunded: number; count: number }>([
+    { $match: { 'payment.provider': 'stripe', 'payment.providerReference': { $regex: '^cs_live_' }, 'payment.status': { $in: ['paid', 'refunded'] } } },
+    {
+      $group: {
+        _id: '$currency',
+        count: { $sum: 1 },
+        paid: { $sum: { $ifNull: ['$payment.amountMinor', '$totalMinor'] } },
+        refunded: { $sum: { $cond: [{ $eq: ['$payment.status', 'refunded'] }, { $ifNull: ['$payment.amountMinor', '$totalMinor'] }, 0] } },
+      },
+    },
+    { $sort: { _id: 1 } },
+  ])
+
+  return {
+    totals: totals.map((t) => ({ currency: t._id, payments: t.count, chargedMinor: t.paid, refundedMinor: t.refunded, netMinor: t.paid - t.refunded })),
+    items: rows.map((r) => {
+      const live = r.payment.providerReference!.startsWith('cs_live_')
+      const intent = r.payment.paymentIntentId
+      const customer = userById.get(r.user.toString())
+      return {
+        id: r._id.toString(),
+        code: r.code,
+        live,
+        createdAt: r.createdAt.toISOString(),
+        paidAt: r.payment.paidAt?.toISOString() ?? null,
+        refundedAt: r.payment.refundedAt?.toISOString() ?? null,
+        paymentStatus: r.payment.status,
+        reservationStatus: r.status,
+        amountMinor: r.payment.amountMinor ?? r.totalMinor + (r.delivery?.feeMinor ?? 0),
+        currency: r.currency,
+        offerTitle: r.offerTitle,
+        quantity: r.quantity,
+        businessName: businessById.get(r.business.toString()) ?? null,
+        customer: customer ? { name: customer.name, email: customer.email } : null,
+        paymentIntentId: intent ?? null,
+        stripeUrl: intent ? `https://dashboard.stripe.com/${live ? '' : 'test/'}payments/${intent}` : null,
+      }
+    }),
+  }
+}

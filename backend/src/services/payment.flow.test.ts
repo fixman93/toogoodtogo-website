@@ -4,6 +4,7 @@ import { makeCustomer, makeOffer, makePartner } from '../test/fixtures.js'
 import { Offer, Reservation, User } from '../models/index.js'
 import * as payments from './payment.service.js'
 import * as reservationService from './reservation.service.js'
+import { cardPayments } from './admin.service.js'
 import { monthOf, partnerStatement } from './statement.service.js'
 
 // Stripe is never called in tests: the payment service is replaced by fakes.
@@ -166,6 +167,21 @@ describe('online prepayment (Stripe)', () => {
     await reservationService.confirmPayment(r.id, `cs_test_${r.id}`, 'pi_self')
     await Reservation.updateOne({ _id: r.id }, { $set: { user: partner.user._id } })
     expect((await reservationService.collect(r.id, partner.actor)).status).toBe('collected')
+  })
+
+  it('lists card payments for the super admin (test vs. live, paid vs. unpaid) with Stripe links', async () => {
+    const { customer, offer } = await onlineSetup()
+    const paid = await reservationService.create({ offerId: offer.id, quantity: 1, fulfillment: 'pickup' }, customer.actor)
+    await reservationService.confirmPayment(paid.id, `cs_test_${paid.id}`, 'pi_hist')
+    const unpaid = await reservationService.create({ offerId: offer.id, quantity: 2, fulfillment: 'pickup' }, customer.actor)
+
+    const all = await cardPayments({ filter: 'all', live: false, limit: 50 })
+    expect(all.items.map((i) => i.code).sort()).toEqual([paid.code, unpaid.code].sort())
+    const row = all.items.find((i) => i.code === paid.code)!
+    expect(row).toMatchObject({ live: false, paymentStatus: 'paid', amountMinor: 30000, paymentIntentId: 'pi_hist', stripeUrl: 'https://dashboard.stripe.com/test/payments/pi_hist' })
+    expect((await cardPayments({ filter: 'unpaid', live: false, limit: 50 })).items.map((i) => i.code)).toEqual([unpaid.code])
+    // Live view and totals only count real money: these were test-mode sessions.
+    expect(await cardPayments({ filter: 'all', live: true, limit: 50 })).toEqual({ totals: [], items: [] })
   })
 
   it('keeps paying in the shop where the platform approved it', async () => {

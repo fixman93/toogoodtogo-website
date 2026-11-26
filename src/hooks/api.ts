@@ -2,7 +2,7 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { uploadsApi, type CreateReservationBody, type ImageKind } from '@/api/services'
 import { adminApi, authApi, businessesApi, favoritesApi, notificationsApi, offersApi, partnerApi, promotionsApi, reservationsApi, rewardsApi, schedulesApi, supportApi, waitlistApi } from '@/api/services'
-import type { AdminReward, BoostKind, DeliveryMessageKey, OfferScheduleInput, Donation, PromotionInput, RedemptionStatus, TicketCategory, TicketStatus, WebhookEvent, ApplicationStatus, BoundingBox, BusinessInput, PartnerApplicationInput, ReservationStatus, Favorite, FavoriteTarget, OfferFilters, OfferInput, OfferPatch, OfferQuery, Reservation, Role, User } from '@/api/types'
+import type { AdminReward, CardPaymentFilter, BoostKind, DeliveryMessageKey, OfferScheduleInput, Donation, PromotionInput, RedemptionStatus, TicketCategory, TicketStatus, WebhookEvent, ApplicationStatus, BoundingBox, BusinessInput, PartnerApplicationInput, ReservationStatus, Favorite, FavoriteTarget, OfferFilters, OfferInput, OfferPatch, OfferQuery, Reservation, Role, User } from '@/api/types'
 import { ME_QUERY_KEY, useAuth } from '@/features/auth/auth-context'
 
 export function useOffers(query: OfferQuery, options: { enabled?: boolean } = {}) {
@@ -633,6 +633,11 @@ export function useStatementSales(month: string, options: { ownerId?: string; en
     queryFn: () => (options.ownerId ? adminApi.partnerSales(options.ownerId, month) : partnerApi.statementSales(month)),
     enabled: options.enabled ?? true,
   })
+}
+
+/** Super admin: card payments (Stripe), newest first. */
+export function useCardPayments(params: { filter?: CardPaymentFilter; q?: string; live?: boolean; limit?: number }) {
+  return useQuery({ queryKey: ['admin', 'card-payments', params], queryFn: () => adminApi.cardPayments(params), placeholderData: keepPreviousData })
 }
 
 export function usePartnerStatement(month: string) {

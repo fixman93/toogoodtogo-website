@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useSearchParams } from 'react-router'
 import { AlertTriangle, Ban, MapPinCheck, CalendarCheck, ScanLine, ShieldCheck, CheckCircle2, ChevronDown, ClipboardList, Flag, History, Leaf, Loader2, MapPin, MessageSquare, PauseCircle, PlayCircle, ReceiptText, Search, ShoppingBag, Store, Users, type LucideIcon } from 'lucide-react'
 import { ApiError } from '@/api/client'
-import { PLATFORM_ROLES, type AdminBusiness, type AdminReview, type AdminUser, type ApplicationStatus, type PartnerApplication, type Permission, type PaymentDirection, type PaymentMethod, type PlatformStatementPartner, type Reservation, type ReservationStatus, type Role, type TicketStatus } from '@/api/types'
+import { PLATFORM_ROLES, type AdminBusiness, type CardPaymentFilter, type AdminReview, type AdminUser, type ApplicationStatus, type PartnerApplication, type Permission, type PaymentDirection, type PaymentMethod, type PlatformStatementPartner, type Reservation, type ReservationStatus, type Role, type TicketStatus } from '@/api/types'
 import { PageHeader } from '@/components/common/PageHeader'
 import { SafeImage } from '@/components/common/SafeImage'
 import { EmptyState, ErrorState } from '@/components/common/StateViews'
@@ -42,6 +42,7 @@ import {
   useSetStaffAccess,
   useSetCommission,
   useSetPayAtPickup,
+  useCardPayments,
   useTicket,
   useDecideApplication,
   useSetBusinessActive,
@@ -58,14 +59,16 @@ import { TicketStatusBadge, TicketThread } from '@/features/support/TicketThread
 import { PromotionsManager } from '@/features/promotions/PromotionsManager'
 import { RewardsTab } from '@/features/admin/RewardsTab'
 import { DonationTable } from '@/pages/partner/DonationsPage'
-import { OpenMonths, SettlementInfo, StatementSummary } from '@/pages/partner/StatementPage'
-import { StatementSales } from '@/features/business/PartnerEarnings'
+import { OpenMonths, SettlementInfo } from '@/pages/partner/StatementPage'
+import { PartnerEarnings, StatementSales } from '@/features/business/PartnerEarnings'
 import { ConfirmDelete } from '@/components/common/ConfirmDelete'
 import { NoteItem } from '@/features/business/StandingNotice'
 import { cn } from '@/lib/utils'
 import { MARKETS } from '@/config/markets'
 
-const TABS = ['overview', 'applications', 'users', 'partners', 'businesses', 'reservations', 'reviews', 'support', 'promotions', 'rewards', 'finance', 'integrity', 'donations', 'audit'] as const
+const TABS = ['overview', 'applications', 'users', 'partners', 'businesses', 'reservations', 'reviews', 'support', 'promotions', 'rewards', 'finance', 'payments', 'integrity', 'donations', 'audit'] as const
+/** Tabs only the super admin (role "admin") sees, whatever the permissions say. */
+const SUPER_ADMIN_TABS: readonly Tab[] = ['payments']
 type Tab = (typeof TABS)[number]
 /** Which permission each tab needs (mirrors the API). */
 const TAB_PERMISSION: Record<Tab, Permission> = {
@@ -80,6 +83,7 @@ const TAB_PERMISSION: Record<Tab, Permission> = {
   promotions: 'promotions.manage',
   rewards: 'rewards.manage',
   finance: 'finance.view',
+  payments: 'finance.manage',
   integrity: 'integrity.view',
   donations: 'donations.view',
   audit: 'audit.view',
@@ -997,6 +1001,12 @@ function PaymentForm({ partner, month, onDone }: { partner: PlatformStatementPar
   )
 }
 
+/** The commission when all of a partner's selling locations share one (for the "80% / 20%" labels). */
+function uniformRate(businesses: { orders: number; rate: number }[]) {
+  const rates = new Set(businesses.filter((b) => b.orders > 0).map((b) => b.rate))
+  return rates.size === 1 ? [...rates][0] : undefined
+}
+
 function FinancePartnerRow({ p, month }: { p: PlatformStatementPartner; month: string }) {
   const { can } = useAuth()
   const currency = p.currency
@@ -1004,6 +1014,7 @@ function FinancePartnerRow({ p, month }: { p: PlatformStatementPartner; month: s
   const remove = useDeletePayment()
   const [paying, setPaying] = useState(false)
   const [details, setDetails] = useState(false)
+  const [breakdown, setBreakdown] = useState(false)
 
   return (
     <li className="space-y-3 p-4 text-sm">
@@ -1020,7 +1031,8 @@ function FinancePartnerRow({ p, month }: { p: PlatformStatementPartner; month: s
             {p.balanceMinor >= 0 ? t('statement.balance') : t('statement.balanceCredit')}: {formatMoney(Math.abs(p.balanceMinor), currency)}
           </span>
           <span className="text-xs text-muted-foreground">
-            {t('statement.ordersCount', { count: p.orders })} · {formatMoney(p.grossMinor, currency)}
+            {t('statement.ordersCount', { count: p.orders })} · {t('earn.sold')} {formatMoney(p.grossMinor + (p.deliveryFeesMinor ?? 0), currency)} · {t('earn.part.admin')}{' '}
+            {formatMoney(p.partnerEarningsMinor ?? p.grossMinor - p.commissionMinor, currency)} · {t('earn.foodnesi')} {formatMoney(p.commissionMinor, currency)}
           </span>
         </span>
       </div>
@@ -1054,12 +1066,20 @@ function FinancePartnerRow({ p, month }: { p: PlatformStatementPartner; month: s
               {p.remainingMinor < 0 ? t('settle.recordPayout') : t('settle.record')}
             </Button>
           )}
+          {p.orders > 0 && (
+            <Button size="sm" variant="ghost" aria-expanded={breakdown} onClick={() => setBreakdown((v) => !v)}>
+              {t('finance.breakdown')}
+              <ChevronDown className={cn('transition-transform', breakdown && 'rotate-180')} />
+            </Button>
+          )}
           <Button size="sm" variant="ghost" aria-expanded={details} onClick={() => setDetails((v) => !v)}>
             {t('admin.locations', { count: p.businesses.length })}
             <ChevronDown className={cn('transition-transform', details && 'rotate-180')} />
           </Button>
         </div>
       )}
+
+      {breakdown && <PartnerEarnings s={p} currency={currency} audience="admin" rate={uniformRate(p.businesses)} />}
 
       {details && (
         <ul className="space-y-1.5">
@@ -1116,7 +1136,7 @@ function MonthFinance({ month, setMonth }: { month: string; setMonth: (m: string
                 <MoneyTile label={t('finance.owedByUs')} value={c.owedToPartnersMinor} currency={c.currency} tone="bad" />
               </div>
               <Card className="p-5">
-                <StatementSummary s={c} currency={c.currency} />
+                <PartnerEarnings s={c} currency={c.currency} audience="platform" />
               </Card>
             </section>
           ))}
@@ -1638,6 +1658,108 @@ function IntegrityTab() {
   )
 }
 
+// ---------------------------------------------------------------------------
+// Card payments (Stripe) — super admin only
+
+const PAY_BADGE = { paid: 'success', refunded: 'secondary', pending: 'accent', failed: 'muted', not_required: 'muted' } as const
+
+function CardPaymentsTab() {
+  const [filter, setFilter] = useState<CardPaymentFilter | undefined>()
+  const [q, setQ] = useState('')
+  const [live, setLive] = useState(true)
+  const [limit, setLimit] = useState(PAGE)
+  const { data, isLoading, isError, refetch, isFetching } = useCardPayments({ filter, q: q || undefined, live, limit })
+
+  return (
+    <div className="space-y-4">
+      <p className="text-sm text-muted-foreground">{t('pay.admin.intro')}</p>
+      {live && !!data?.totals.length && (
+        <div className="space-y-2">
+          {data.totals.map((c) => (
+            <div key={c.currency} className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+              <MoneyTile label={t('pay.admin.charged', { count: c.payments })} value={c.chargedMinor} currency={c.currency} />
+              <MoneyTile label={t('pay.admin.refunded')} value={c.refundedMinor} currency={c.currency} />
+              <MoneyTile label={t('pay.admin.net')} value={c.netMinor} currency={c.currency} tone="good" />
+            </div>
+          ))}
+        </div>
+      )}
+      <SearchBox
+        placeholder={t('pay.admin.search')}
+        onSearch={(v) => {
+          setQ(v)
+          setLimit(PAGE)
+        }}
+      />
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <Chips<CardPaymentFilter>
+          value={filter}
+          onChange={(v) => {
+            setFilter(v)
+            setLimit(PAGE)
+          }}
+          options={[
+            { label: t('pay.admin.filter.all') },
+            { value: 'paid', label: t('pay.admin.filter.paid') },
+            { value: 'refunded', label: t('pay.admin.filter.refunded') },
+            { value: 'unpaid', label: t('pay.admin.filter.unpaid') },
+          ]}
+        />
+        <label className="flex items-center gap-2 text-sm font-semibold">
+          <input type="checkbox" checked={!live} onChange={(e) => setLive(!e.target.checked)} className="size-4 accent-primary" />
+          {t('pay.admin.showTest')}
+        </label>
+      </div>
+      {isLoading ? (
+        <Skeleton className="h-64 rounded-2xl" />
+      ) : isError || !data ? (
+        <ErrorState onRetry={() => refetch()} />
+      ) : !data.items.length ? (
+        <EmptyState icon={ReceiptText} title={t('pay.admin.empty')} />
+      ) : (
+        <>
+          <Card className={cn('overflow-hidden', isFetching && 'opacity-70')}>
+            <ul className="divide-y">
+              {data.items.map((p) => (
+                <li key={p.id} className="flex flex-col gap-2 p-4 text-sm sm:flex-row sm:items-center">
+                  <div className="min-w-0 flex-1">
+                    <p className="flex flex-wrap items-center gap-2 font-semibold">
+                      <span className="font-mono">{p.code}</span>
+                      <Badge variant={PAY_BADGE[p.paymentStatus]}>{t(`reservations.payment.${p.paymentStatus}`)}</Badge>
+                      {!p.live && <Badge variant="muted">{t('pay.admin.test')}</Badge>}
+                      {p.paymentStatus === 'paid' && p.reservationStatus === 'expired' && <Badge variant="accent">{t('pay.admin.noShow')}</Badge>}
+                    </p>
+                    <p className="truncate text-muted-foreground">
+                      {p.customer ? `${p.customer.name} (${p.customer.email})` : '—'} · {p.businessName ?? '—'}
+                    </p>
+                    <p className="truncate text-xs text-muted-foreground">
+                      {p.quantity} × {p.offerTitle} · {formatDate(p.paidAt ?? p.createdAt)} {formatTime(p.paidAt ?? p.createdAt)}
+                      {p.refundedAt && ` · ${t('pay.admin.refundedAt', { date: formatDate(p.refundedAt) })}`}
+                    </p>
+                  </div>
+                  <div className="flex items-center justify-between gap-3 sm:flex-col sm:items-end">
+                    <span className={cn('text-base font-extrabold tabular-nums', p.paymentStatus === 'refunded' && 'text-muted-foreground line-through')}>{formatMoney(p.amountMinor, p.currency)}</span>
+                    {p.stripeUrl && (
+                      <a href={p.stripeUrl} target="_blank" rel="noreferrer" className="text-xs font-semibold text-primary underline">
+                        {t('pay.admin.openStripe')}
+                      </a>
+                    )}
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </Card>
+          {data.items.length >= limit && (
+            <Button variant="outline" className="w-full" onClick={() => setLimit((l) => l + PAGE)}>
+              {t('admin.showMore')}
+            </Button>
+          )}
+        </>
+      )}
+    </div>
+  )
+}
+
 function DonationsTab() {
   const { data, isLoading, isError, refetch } = useDonations(true)
   if (isLoading) return <Skeleton className="h-40 rounded-2xl" />
@@ -1648,9 +1770,9 @@ function DonationsTab() {
 // ---------------------------------------------------------------------------
 
 function AdminPanel() {
-  const { can } = useAuth()
+  const { can, user } = useAuth()
   const [params, setParams] = useSearchParams()
-  const visible = TABS.filter((id) => can(TAB_PERMISSION[id]))
+  const visible = TABS.filter((id) => can(TAB_PERMISSION[id]) && (!SUPER_ADMIN_TABS.includes(id) || user?.role === 'admin'))
   const requested = params.get('tab') as Tab
   const tab: Tab = visible.includes(requested) ? requested : visible[0]
 
@@ -1676,6 +1798,7 @@ function AdminPanel() {
         </div>
       </div>
       {tab === 'overview' && <Overview />}
+      {tab === 'payments' && <CardPaymentsTab />}
       {tab === 'users' && <UsersTab />}
       {tab === 'partners' && <PartnersTab />}
       {tab === 'businesses' && <BusinessesTab />}

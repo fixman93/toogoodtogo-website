@@ -20,6 +20,8 @@ import type {
   PaymentInput,
   PlatformStatement,
   StatementSale,
+  CardPaymentFilter,
+  CardPayments,
   Promotion,
   PromotionInput,
   QuantitySuggestion,
@@ -237,6 +239,8 @@ export const adminApi = {
   support: (params: { status?: TicketStatus }) => api.get<ApiList<SupportTicket>>('/admin/support', { params }).then((res) => res.data),
   statement: (month: string) => unwrap<PlatformStatement>(api.get('/admin/statements', { params: { month } })),
   outstanding: () => unwrap<Outstanding>(api.get('/admin/statements/outstanding')),
+  /** Super admin: card payment history (Stripe). */
+  cardPayments: (params: { filter?: CardPaymentFilter; q?: string; live?: boolean; limit?: number }) => unwrap<CardPayments>(api.get('/admin/card-payments', { params })),
   /** Finance: one partner's sales of a month. */
   partnerSales: (ownerId: string, month: string) => unwrap<StatementSale[]>(api.get(`/admin/partners/${ownerId}/sales`, { params: { month } })),
   recordPayment: (body: PaymentInput) => unwrap<PartnerPayment>(api.post('/admin/payments', body)),

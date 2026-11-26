@@ -149,6 +149,19 @@ export async function setCommission(req: Request, res: Response) {
   ok(res, await statementService.setCommission(idParams.parse(req.params).id, rate))
 }
 
+/** Super admin only: card payment history (Stripe). */
+export async function cardPayments(req: Request, res: Response) {
+  const query = z
+    .object({
+      filter: z.enum(['all', 'paid', 'refunded', 'unpaid']).default('all'),
+      q: z.string().trim().max(100).optional(),
+      live: z.enum(['true', 'false']).default('true').transform((v) => v === 'true'),
+      limit: z.coerce.number().int().min(1).max(500).default(100),
+    })
+    .parse(req.query)
+  ok(res, await adminService.cardPayments({ ...query, q: query.q || undefined }))
+}
+
 /** Super admin only: allow (or take back) paying in the shop instead of online prepayment. */
 export async function setPayAtPickup(req: Request, res: Response) {
   const body = z.object({ allowed: z.boolean(), note: z.string().trim().max(300).optional() }).parse(req.body)

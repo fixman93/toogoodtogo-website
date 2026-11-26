@@ -57,10 +57,45 @@ describe('monthly statement: partner earnings (default 80/20)', () => {
     // Earnings = what's already with the partner + what Foodnesi pays out.
     expect(s.partnerEarningsMinor).toBe(s.collectedInShopMinor - s.balanceMinor)
 
+    // Split by how customers paid.
+    expect(s.card).toMatchObject({ orders: 1, bags: 2, paidMinor: 70000, grossMinor: 60000, commissionMinor: 12000, deliveryMinor: 10000, partnerMinor: 58000, settleMinor: 58000 })
+    expect(s.shop).toMatchObject({ orders: 1, bags: 1, paidMinor: 30000, grossMinor: 40000, platformDiscountMinor: 10000, commissionMinor: 8000, partnerMinor: 32000, settleMinor: -2000 })
+    // Foodnesi owes 580 for card sales; for the shop sale it owes 20 more (its promo, 100, is bigger than the commission, 80).
+    expect(s.card.settleMinor - s.shop.settleMinor).toBe(-s.balanceMinor)
+    // Foodnesi keeps: commission 200 − the 100 promo it paid for.
+    expect(s.platformNetMinor).toBe(10000)
+
     const sales = await salesFor(actor.id, monthOf(new Date(), 'Europe/Belgrade'))
     expect(sales).toHaveLength(2)
     expect(sales.map((x) => x.payment).sort()).toEqual(['online', 'shop'])
     expect(sales.reduce((a, x) => a + x.partnerShareMinor, 0)).toBe(s.partnerEarningsMinor)
     expect(sales.reduce((a, x) => a + x.commissionMinor, 0)).toBe(s.commissionMinor)
+  })
+
+  it('mixed rates and channels: card 1 KM at 15%, shop 1 KM at 20% → Foodnesi pays the partner 0,65 KM', async () => {
+    const { user: customer } = await makeCustomer()
+    const { business, actor } = await makePartner()
+    const offer = await makeOffer(business)
+    const base = { user: customer._id, offer: offer._id, business: business._id, currency: 'BAM', unitPriceMinor: 100, totalMinor: 100 }
+    await collected({ ...base, commissionRate: 0.15, payment: { method: 'online', status: 'paid' } })
+    await collected({ ...base, commissionRate: 0.2, payment: { method: 'pay_at_pickup', status: 'paid' } })
+
+    const s = await partnerStatement(actor, monthOf(new Date(), 'Europe/Belgrade'))
+    expect(s).toMatchObject({ grossMinor: 200, commissionMinor: 35, partnerEarningsMinor: 165, platformNetMinor: 35, balanceMinor: -65 })
+    expect(s.card).toMatchObject({ partnerMinor: 85, commissionMinor: 15, settleMinor: 85 })
+    expect(s.shop).toMatchObject({ partnerMinor: 80, commissionMinor: 20, settleMinor: 20 })
+  })
+
+  it('rounds the commission per sale, so the statement equals the sum of its sales', async () => {
+    const { user: customer } = await makeCustomer()
+    const { business, actor } = await makePartner()
+    const offer = await makeOffer(business)
+    // 2,99 × 20% = 0,598 → 0,60 per sale; three sales → 1,80 (not round(1,794) = 1,79).
+    for (let i = 0; i < 3; i++) await collected({ user: customer._id, offer: offer._id, business: business._id, unitPriceMinor: 299, totalMinor: 299, payment: { method: 'pay_at_pickup', status: 'paid' } })
+    const month = monthOf(new Date(), 'Europe/Belgrade')
+    const s = await partnerStatement(actor, month)
+    const sales = await salesFor(actor.id, month)
+    expect(s.commissionMinor).toBe(180)
+    expect(sales.reduce((a, x) => a + x.commissionMinor, 0)).toBe(180)
   })
 })

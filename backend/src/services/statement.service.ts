@@ -60,10 +60,41 @@ interface Line {
   deliveryFeesMinor: number
   /** Partner's earnings: gross − commission + delivery (default 80% of gross). */
   partnerEarningsMinor: number
+  /** What the platform keeps: commission + paid promotions − discounts it paid for. */
+  platformNetMinor: number
+  /** The same month split by how customers paid (card through the app / in the shop). */
+  card: Split
+  shop: Split
   balanceMinor: number
 }
 
-interface Agg {
+/**
+ * One payment channel. Card: the platform holds the money and owes the partner
+ * `partnerMinor`. Shop: the partner holds it and owes the platform
+ * `commissionMinor − platformDiscountMinor` (discounts the platform paid for are credited).
+ */
+interface Split {
+  orders: number
+  bags: number
+  /** What customers actually paid (bags after discounts + delivery). */
+  paidMinor: number
+  /** Bags at the price the partner set (platform-funded discounts count as sold). */
+  grossMinor: number
+  platformDiscountMinor: number
+  deliveryMinor: number
+  commissionMinor: number
+  /** Partner's part: gross − commission + delivery. */
+  partnerMinor: number
+  /** Card: owed to the partner. Shop: owed to the platform. */
+  settleMinor: number
+}
+
+const CHANNELS = ['card', 'shop'] as const
+type Channel = (typeof CHANNELS)[number]
+
+type ChannelAgg = { orders: number; bags: number; revenue: number; platformDiscount: number; delivery: number; ratedCommission: number; unratedGross: number }
+
+interface Agg extends Partial<Record<`${Channel}_${keyof ChannelAgg}`, number>> {
   _id: { business: Types.ObjectId; month?: string }
   bags: number
   orders: number
@@ -76,6 +107,29 @@ interface Agg {
   onlinePaid: number
   onlineOrders: number
   deliveryFees: number
+}
+
+const isCard = { $and: [{ $eq: ['$payment.method', 'online'] }, { $eq: ['$payment.status', 'paid'] }] }
+
+/**
+ * Per-channel sums. Commission is rounded per sale (like the sales list), so the
+ * statement always equals the sum of its sales.
+ */
+function channelSums(gross: object) {
+  const rated = { $eq: [{ $type: '$commissionRate' }, 'missing'] }
+  const fields: Record<string, object> = {}
+  for (const channel of CHANNELS) {
+    const inChannel = channel === 'card' ? isCard : { $not: [isCard] }
+    const when = (value: unknown) => ({ $sum: { $cond: [inChannel, value, 0] } })
+    fields[`${channel}_orders`] = when(1)
+    fields[`${channel}_bags`] = when('$quantity')
+    fields[`${channel}_revenue`] = when('$totalMinor')
+    fields[`${channel}_platformDiscount`] = when({ $cond: [{ $eq: ['$discountFundedBy', 'platform'] }, '$discountMinor', 0] })
+    fields[`${channel}_delivery`] = when({ $ifNull: ['$delivery.feeMinor', 0] })
+    fields[`${channel}_ratedCommission`] = when({ $cond: [rated, 0, { $floor: { $add: [{ $multiply: [gross, '$commissionRate'] }, 0.5] } }] })
+    fields[`${channel}_unratedGross`] = when({ $cond: [rated, gross, 0] })
+  }
+  return fields
 }
 
 /**
@@ -110,6 +164,7 @@ function aggregate(match: Record<string, unknown>, options: { byMonth?: boolean;
         },
         onlineOrders: { $sum: { $cond: [{ $and: [{ $eq: ['$payment.method', 'online'] }, { $eq: ['$payment.status', 'paid'] }] }, 1, 0] } },
         deliveryFees: { $sum: { $ifNull: ['$delivery.feeMinor', 0] } },
+        ...channelSums(gross),
       },
     },
   ])
@@ -132,7 +187,28 @@ function toLine(b: BusinessRow, r?: Agg, boostMinor = 0): Line {
   const rate = b.commissionRate ?? marketFor(b.address.countryCode).commissionRate
   const revenue = r?.revenue ?? 0
   const platformDiscount = r?.platformDiscount ?? 0
-  const commission = Math.round((r?.ratedCommission ?? 0) + (r?.unratedGross ?? 0) * rate)
+  const split = (channel: Channel): Split => {
+    const get = (k: keyof ChannelAgg) => r?.[`${channel}_${k}`] ?? 0
+    const platformDiscount = get('platformDiscount')
+    const grossMinor = get('revenue') + platformDiscount
+    const commissionMinor = get('ratedCommission') + Math.round(get('unratedGross') * rate)
+    const deliveryMinor = get('delivery')
+    const partnerMinor = grossMinor - commissionMinor + deliveryMinor
+    return {
+      orders: get('orders'),
+      bags: get('bags'),
+      paidMinor: get('revenue') + deliveryMinor,
+      grossMinor,
+      platformDiscountMinor: platformDiscount,
+      deliveryMinor,
+      commissionMinor,
+      partnerMinor,
+      settleMinor: channel === 'card' ? partnerMinor : commissionMinor - platformDiscount,
+    }
+  }
+  const card = split('card')
+  const shop = split('shop')
+  const commission = card.commissionMinor + shop.commissionMinor
   const onlinePaid = r?.onlinePaid ?? 0
   const deliveryFees = r?.deliveryFees ?? 0
   const gross = revenue + platformDiscount
@@ -157,6 +233,9 @@ function toLine(b: BusinessRow, r?: Agg, boostMinor = 0): Line {
     shopOrders: orders - onlineOrders,
     deliveryFeesMinor: deliveryFees,
     partnerEarningsMinor: gross - commission + deliveryFees,
+    platformNetMinor: commission - platformDiscount + boostMinor,
+    card,
+    shop,
     balanceMinor: commission - platformDiscount + boostMinor - onlinePaid,
   }
 }
@@ -176,7 +255,15 @@ async function lines(businessFilter: Record<string, unknown>, month: string) {
 }
 
 const sum = (items: Line[], key: keyof Line) => items.reduce((s, l) => s + (l[key] as number), 0)
+const sumSplit = (items: Line[], channel: Channel): Split => {
+  const out = { orders: 0, bags: 0, paidMinor: 0, grossMinor: 0, platformDiscountMinor: 0, deliveryMinor: 0, commissionMinor: 0, partnerMinor: 0, settleMinor: 0 }
+  for (const l of items) for (const k of Object.keys(out) as (keyof Split)[]) out[k] += l[channel][k]
+  return out
+}
 const totals = (items: Line[]) => ({
+  card: sumSplit(items, 'card'),
+  shop: sumSplit(items, 'shop'),
+  platformNetMinor: sum(items, 'platformNetMinor'),
   bags: sum(items, 'bags'),
   orders: sum(items, 'orders'),
   revenueMinor: sum(items, 'revenueMinor'),

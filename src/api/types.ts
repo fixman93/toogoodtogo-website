@@ -735,7 +735,55 @@ export interface StatementTotals {
   deliveryFeesMinor?: number
   /** Partner's earnings: gross − commission + delivery. */
   partnerEarningsMinor?: number
+  /** What Foodnesi keeps: commission + paid promotions − discounts it paid for. */
+  platformNetMinor?: number
+  /** The month split by how customers paid. */
+  card?: StatementSplit
+  shop?: StatementSplit
   balanceMinor: number
+}
+
+/** One payment channel of a statement (card through the app / in the shop). */
+export interface StatementSplit {
+  orders: number
+  bags: number
+  /** What customers actually paid (bags after discounts + delivery). */
+  paidMinor: number
+  /** Bags at the partner's price (discounts paid by Foodnesi count as sold). */
+  grossMinor: number
+  platformDiscountMinor: number
+  deliveryMinor: number
+  commissionMinor: number
+  /** Partner's part: gross − commission + delivery. */
+  partnerMinor: number
+  /** Card: Foodnesi owes the partner. Shop: the partner owes Foodnesi (negative = Foodnesi owes). */
+  settleMinor: number
+}
+
+/** Card payment history (super admin): GET /admin/card-payments. */
+export type CardPaymentFilter = 'all' | 'paid' | 'refunded' | 'unpaid'
+export interface CardPayment {
+  id: string
+  code: string
+  /** Real money (Stripe live) or a test payment. */
+  live: boolean
+  createdAt: string
+  paidAt: string | null
+  refundedAt: string | null
+  paymentStatus: PaymentStatus
+  reservationStatus: ReservationStatus
+  amountMinor: number
+  currency: string
+  offerTitle: string
+  quantity: number
+  businessName: string | null
+  customer: { name: string; email: string } | null
+  paymentIntentId: string | null
+  stripeUrl: string | null
+}
+export interface CardPayments {
+  totals: { currency: string; payments: number; chargedMinor: number; refundedMinor: number; netMinor: number }[]
+  items: CardPayment[]
 }
 
 /** One collected sale in the monthly statement (GET /partner/statements/sales). */

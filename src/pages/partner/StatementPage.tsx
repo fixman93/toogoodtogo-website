@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react'
 import { Megaphone, ReceiptText } from 'lucide-react'
-import type { OutstandingMonth, PartnerPayment, Settlement, SettlementStatus, StatementTotals } from '@/api/types'
+import type { OutstandingMonth, PartnerPayment, Settlement, SettlementStatus } from '@/api/types'
 import { EmptyState, ErrorState } from '@/components/common/StateViews'
 import { Badge } from '@/components/ui/badge'
 import { Card } from '@/components/ui/card'
@@ -13,43 +13,6 @@ import { activeLocale, t } from '@/i18n'
 import { formatDate, formatMoney } from '@/lib/format'
 import { currentMonth } from '@/lib/time'
 import { cn } from '@/lib/utils'
-
-const pct = (rate: number) => `${Math.round(rate * 1000) / 10}%`
-
-/** Revenue → commission → balance block (partner page and admin finance tab). */
-export function StatementSummary({ s, rate, currency }: { s: StatementTotals; rate?: number; currency: string }) {
-  const rows: [string, number, string?][] = [
-    [t('statement.revenue'), s.revenueMinor],
-    [t('statement.platformDiscount'), s.platformDiscountMinor],
-    [t('statement.gross'), s.grossMinor, 'font-semibold'],
-    [t('statement.commission', { rate: rate != null ? pct(rate) : '' }).replace(' ()', ''), s.commissionMinor],
-    // Paid promotions are added to what the partner owes.
-    ...(s.boostMinor ? ([[t('statement.boosts'), s.boostMinor]] as [string, number][]) : []),
-    // Prepaid online: the platform holds this money and pays it out (balance goes down by it).
-    ...(s.onlinePaidMinor ? ([[t('statement.onlinePaid'), -s.onlinePaidMinor]] as [string, number][]) : []),
-  ]
-  const owes = s.balanceMinor >= 0
-  return (
-    <dl className="divide-y text-sm">
-      <div className="flex justify-between py-2">
-        <dt className="text-muted-foreground">{t('statement.orders')}</dt>
-        <dd>
-          {t('statement.ordersCount', { count: s.orders })} · {t('offer.bags', { count: s.bags })}
-        </dd>
-      </div>
-      {rows.map(([label, value, cls]) => (
-        <div key={label} className={cn('flex justify-between py-2', cls)}>
-          <dt className="text-muted-foreground">{label}</dt>
-          <dd className="tabular-nums">{formatMoney(value, currency)}</dd>
-        </div>
-      ))}
-      <div className="flex justify-between py-2.5 text-base font-extrabold">
-        <dt>{owes ? t('statement.balance') : t('statement.balanceCredit')}</dt>
-        <dd className={cn('tabular-nums', !owes && 'text-success')}>{formatMoney(Math.abs(s.balanceMinor), currency)}</dd>
-      </div>
-    </dl>
-  )
-}
 
 const SETTLE_BADGE = { none: 'muted', unpaid: 'destructive', partial: 'accent', paid: 'success', overpaid: 'secondary' } as const
 
