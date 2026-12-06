@@ -1477,4 +1477,7 @@ export const en = {
   'feature.report.state.finished': "Finished",
   'feature.report.state.upcoming': "Starts soon",
   'feature.report.upcoming': "This period starts when the current one ends. Results show from day one.",
+  'feature.admin.reach': { one: "Visible to {count} location in {currency}.", few: "Visible to {count} locations in {currency}.", other: "Visible to {count} locations in {currency}." },
+  'feature.admin.noReach': "No location uses {currency} – partners won't see this package.",
+  'feature.admin.nobody': "Nobody sees it (currency)",
 } as const

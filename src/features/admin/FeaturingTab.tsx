@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Loader2, Megaphone, Pencil, Plus, Search } from 'lucide-react'
 import { ApiError } from '@/api/client'
-import type { FeaturePackage, FeaturePackageInput } from '@/api/types'
+import type { AdminFeaturing, FeaturePackage, FeaturePackageInput } from '@/api/types'
 import { EmptyState, ErrorState } from '@/components/common/StateViews'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -12,18 +12,20 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { useAdminBusinesses, useAdminFeaturing, useSaveFeaturePackage, useSetFeatured } from '@/hooks/api'
 import { t } from '@/i18n'
 import { formatDate, formatMoney, fromMinor, toMinor } from '@/lib/format'
+import { cn } from '@/lib/utils'
 
 const errorText = (error: unknown) => (error instanceof ApiError ? error.message : t('common.errorText'))
 
 /** Create or edit one package (name, days, price in one currency, description, on/off). */
-function PackageForm({ initial, currencies, onDone }: { initial?: FeaturePackage; currencies: string[]; onDone: () => void }) {
+function PackageForm({ initial, currencies, onDone }: { initial?: FeaturePackage; currencies: AdminFeaturing['currencies']; onDone: () => void }) {
   const save = useSaveFeaturePackage()
   const [name, setName] = useState(initial?.name ?? '')
   const [days, setDays] = useState(String(initial?.days ?? 7))
-  const [currency, setCurrency] = useState(initial?.currency ?? currencies[0] ?? 'EUR')
+  const [currency, setCurrency] = useState(initial?.currency ?? currencies[0]?.code ?? 'EUR')
   const [price, setPrice] = useState(initial ? String(fromMinor(initial.priceMinor, initial.currency)) : '')
   const [description, setDescription] = useState(initial?.description ?? '')
   const [isActive, setIsActive] = useState(initial?.isActive ?? true)
+  const reach = currencies.find((c) => c.code === currency)?.locations ?? 0
   const valid = name.trim().length >= 2 && Number(days) >= 1 && Number(price) > 0
 
   const submit = () => {
@@ -44,14 +46,17 @@ function PackageForm({ initial, currencies, onDone }: { initial?: FeaturePackage
       <div className="grid grid-cols-3 gap-2">
         <Input type="number" inputMode="numeric" min={1} max={365} value={days} onChange={(e) => setDays(e.target.value)} aria-label={t('feature.admin.days')} placeholder={t('feature.admin.days')} />
         <Input type="number" inputMode="decimal" min={0} step="0.01" value={price} onChange={(e) => setPrice(e.target.value)} aria-label={t('feature.admin.price')} placeholder={t('feature.admin.price')} />
-        <NativeSelect value={currency} onChange={(e) => setCurrency(e.target.value)} aria-label={t('feature.admin.currency')} disabled={!!initial}>
+        <NativeSelect value={currency} onChange={(e) => setCurrency(e.target.value)} aria-label={t('feature.admin.currency')}>
           {currencies.map((c) => (
-            <option key={c} value={c}>
-              {c}
+            <option key={c.code} value={c.code}>
+              {c.code} ({c.locations})
             </option>
           ))}
         </NativeSelect>
       </div>
+      <p className={cn('text-xs', reach === 0 ? 'font-semibold text-destructive' : 'text-muted-foreground')}>
+        {reach === 0 ? t('feature.admin.noReach', { currency }) : t('feature.admin.reach', { count: reach, currency })}
+      </p>
       <Input value={description} onChange={(e) => setDescription(e.target.value)} placeholder={t('feature.admin.description')} maxLength={300} aria-label={t('feature.admin.description')} />
       <label className="flex items-center gap-2 text-sm">
         <input type="checkbox" checked={isActive} onChange={(e) => setIsActive(e.target.checked)} className="size-4 accent-primary" />
@@ -158,6 +163,7 @@ export function FeaturingTab() {
                     <p className="flex items-center gap-2 font-semibold">
                       <span className="truncate">{p.name}</span>
                       {!p.isActive && <Badge variant="muted">{t('feature.admin.inactive')}</Badge>}
+                      {p.isActive && !data.currencies.find((c) => c.code === p.currency)?.locations && <Badge variant="destructive">{t('feature.admin.nobody')}</Badge>}
                     </p>
                     <p className="text-xs text-muted-foreground">
                       {t('feature.days', { count: p.days })} · {formatMoney(p.priceMinor, p.currency)}

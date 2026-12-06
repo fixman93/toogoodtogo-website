@@ -20,14 +20,20 @@ const escapeHtml = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt
 function pinElement(location: OfferLocation) {
   const soldOut = location.minPriceMinor == null
   const label = soldOut ? t('map.soldOut') : formatMoney(location.minPriceMinor!, location.currency)
-  const tone = soldOut ? 'bg-muted text-muted-foreground' : 'bg-primary text-primary-foreground'
+  // Featured partners ("Izdvojeni partner"): accent colour, a star, and drawn above the others.
+  const tone = soldOut ? 'bg-muted text-muted-foreground' : location.featured ? 'bg-accent text-accent-foreground' : 'bg-primary text-primary-foreground'
   const el = document.createElement('button')
   el.type = 'button'
   el.className = 'zl-pin'
   el.dataset.id = location.businessId
   el.setAttribute('aria-label', location.name)
   el.title = location.name
-  el.innerHTML = `<span class="${tone} inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-extrabold shadow-lg ring-2 ring-white">${escapeHtml(label)}</span>`
+  if (location.featured) {
+    el.dataset.featured = '1'
+    el.style.zIndex = '2'
+  }
+  const star = location.featured ? '<span aria-hidden="true">★</span>' : ''
+  el.innerHTML = `<span class="${tone} inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-extrabold shadow-lg ring-2 ring-white">${star}${escapeHtml(label)}</span>`
   return el
 }
 
@@ -54,7 +60,7 @@ function userElement() {
 function markSelected(pins: Map<string, HTMLElement>, selectedId?: string) {
   for (const [id, el] of pins) {
     el.classList.toggle('zl-pin--selected', id === selectedId)
-    el.style.zIndex = id === selectedId ? '3' : ''
+    el.style.zIndex = id === selectedId ? '3' : el.dataset.featured ? '2' : ''
   }
 }
 

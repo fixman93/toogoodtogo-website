@@ -1476,6 +1476,9 @@ export const srLatn = {
   'feature.report.state.finished': "Završeno",
   'feature.report.state.upcoming': "Počinje uskoro",
   'feature.report.upcoming': "Ovaj period počinje kad se završi trenutni. Rezultati se prikazuju od prvog dana.",
+  'feature.admin.reach': { one: "Vidi ga {count} lokal u {currency}.", few: "Vide ga {count} lokala u {currency}.", other: "Vidi ga {count} lokala u {currency}." },
+  'feature.admin.noReach': "Nijedan lokal ne posluje u {currency} – partneri ovaj paket neće videti.",
+  'feature.admin.nobody': "Niko ga ne vidi (valuta)",
 } as const
 
 export type MessageKey = keyof typeof srLatn

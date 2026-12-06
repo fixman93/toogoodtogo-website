@@ -429,6 +429,8 @@ export interface OfferLocation {
   availableBags: number
   /** Cheapest offer that still has bags; null when everything is sold out. */
   minPriceMinor: number | null
+  /** "Izdvojeni partner": highlighted pin. */
+  featured?: boolean
 }
 
 export interface BoundingBox {
@@ -1185,7 +1187,8 @@ export interface PartnerFeaturing {
 
 export interface AdminFeaturing {
   packages: FeaturePackage[]
-  currencies: string[]
+  /** Supported currencies, most used first, with how many locations (partners) each reaches. */
+  currencies: { code: string; locations: number }[]
   featured: { id: string; name: string; city: string; featuredUntil: string }[]
   purchases: FeaturePurchase[]
 }

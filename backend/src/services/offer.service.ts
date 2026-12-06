@@ -191,6 +191,7 @@ export async function locations(query: OfferLocationsQuery) {
     },
     { $limit: 2000 },
   ])
+  const featured = new Set((await featuredBusinessIds()).map(String))
 
   return rows.map((r) => ({
     businessId: r._id.toString(),
@@ -201,6 +202,8 @@ export async function locations(query: OfferLocationsQuery) {
     offerCount: r.offerCount,
     availableBags: r.availableBags,
     minPriceMinor: r.minPriceMinor,
+    /** "Izdvojeni partner": highlighted pin on the map. */
+    featured: featured.has(r._id.toString()),
   }))
 }
 

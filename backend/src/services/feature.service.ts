@@ -214,14 +214,17 @@ export function markExpired(purchaseId: string) {
 
 export async function adminOverview() {
   const now = new Date()
-  const [packages, featured, purchases] = await Promise.all([
+  const [packages, featured, purchases, perCurrency] = await Promise.all([
     FeaturePackage.find().sort({ isActive: -1, currency: 1, days: 1 }).lean(),
     Business.find({ deletedAt: null, featuredUntil: { $gt: now } }).sort({ featuredUntil: 1 }).select('name address featuredUntil owner').lean(),
     FeaturePurchase.find({ status: { $in: ['paid', 'granted', 'revoked'] } }).sort({ createdAt: -1 }).limit(50).lean(),
+    Business.aggregate<{ _id: string; n: number }>([{ $match: { deletedAt: null } }, { $group: { _id: '$currency', n: { $sum: 1 } } }]),
   ])
+  // A partner only sees packages in its own currency: show how many locations each currency reaches.
+  const locations = new Map(perCurrency.map((c) => [c._id, c.n]))
   return {
     packages: packages.map(serializePackage),
-    currencies: FEATURE_CURRENCIES,
+    currencies: FEATURE_CURRENCIES.map((code) => ({ code, locations: locations.get(code) ?? 0 })).sort((a, b) => b.locations - a.locations),
     featured: featured.map((b) => ({ id: b._id.toString(), name: b.name, city: b.address.city, featuredUntil: b.featuredUntil!.toISOString() })),
     purchases: await withBusinessNames(purchases),
   }
