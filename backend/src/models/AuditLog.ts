@@ -4,7 +4,7 @@ import { Schema, model, type Types } from 'mongoose'
 export interface IAuditLog {
   actor: Types.ObjectId
   action: string
-  targetType: 'user' | 'business' | 'offer' | 'review' | 'application' | 'promotion' | 'reward'
+  targetType: 'user' | 'business' | 'offer' | 'review' | 'application' | 'promotion' | 'reward' | 'feature_package'
   targetId: Types.ObjectId
   summary: string
   details?: Record<string, unknown>

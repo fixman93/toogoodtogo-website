@@ -15,6 +15,7 @@ export const NOTIFICATION_TYPES = [
   'delivery_arrived',
   'delivery_message',
   'offer_boost',
+  'partner_featured',
   'challenge',
   'offer_new',
   'waitlist_available',

@@ -305,7 +305,7 @@ export function OfferDetailsPage() {
           size="icon"
           aria-label={t('common.back')}
           onClick={() => (window.history.length > 1 ? navigate(-1) : navigate('/'))}
-          className="absolute top-3 left-3 bg-white/90 shadow-sm backdrop-blur hover:bg-white"
+          className="absolute top-3 left-3 hidden bg-white/90 shadow-sm backdrop-blur hover:bg-white md:inline-flex"
         >
           <ArrowLeft className="size-5" />
         </Button>

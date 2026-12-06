@@ -10,12 +10,14 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { market } from '@/config/markets'
 import { useLocation } from '@/features/location/location-context'
-import { NewPartners } from '@/components/offers/NewPartners'
+import { FeaturedPartners, NewPartners } from '@/components/offers/NewPartners'
 import { PartnerTeaser } from '@/features/partner-pitch/PartnerTeaser'
 import { useOffers } from '@/hooks/api'
 import { t } from '@/i18n'
 
 const NEARBY_RADIUS_KM = 15
+/** Featured partners from a bit further away too (the whole city and around). */
+const FEATURED_RADIUS_KM = 30
 /** The map opens full screen from Discover: easier to look around and tap a location. */
 const MAP_URL = '/browse?view=map&full=1'
 
@@ -67,6 +69,8 @@ export function DiscoverPage() {
       </section>
 
       <CategoryChips value={undefined} onChange={(category) => navigate(category ? `/browse?category=${category}` : '/browse')} />
+
+      <FeaturedPartners origin={origin} maxDistanceKm={FEATURED_RADIUS_KM} />
 
       <Button asChild variant="secondary" size="lg" className="w-full sm:w-auto">
         <Link to={MAP_URL}>

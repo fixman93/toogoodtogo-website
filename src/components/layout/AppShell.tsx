@@ -1,5 +1,6 @@
 import { Link, NavLink, Outlet, useLocation as useRouterLocation, useNavigate } from 'react-router'
 import { useEffect } from 'react'
+import { ArrowLeft } from 'lucide-react'
 import { useAuth } from '@/features/auth/auth-context'
 import { scannerPrefs } from '@/lib/scanner-prefs'
 import { Logo } from '@/components/common/Logo'
@@ -41,6 +42,41 @@ function ScrollToTop() {
   return null
 }
 
+/**
+ * Phone header: back arrow pinned top-left on every screen that isn't a tab
+ * (the header is sticky, so it stays reachable however far you scroll).
+ */
+/** Where "back" goes when there's no previous screen in the app (opened from a push, link or payment return). */
+function parentOf(pathname: string) {
+  if (pathname.startsWith('/business/')) return '/business'
+  if (pathname.startsWith('/reservations/')) return '/reservations'
+  if (pathname.startsWith('/support/')) return '/support'
+  if (['/impact', '/rewards', '/support', '/kontakt'].includes(pathname)) return '/profile'
+  return '/'
+}
+
+function HeaderBack({ show }: { show: boolean }) {
+  const navigate = useNavigate()
+  const { pathname } = useRouterLocation()
+  if (!show) return null
+  const back = () => {
+    // react-router keeps its own history index; 0 means this is the first screen (e.g. opened from a link or push).
+    const idx = (window.history.state as { idx?: number } | null)?.idx ?? 0
+    if (idx > 0) navigate(-1)
+    else navigate(parentOf(pathname), { replace: true })
+  }
+  return (
+    <button
+      type="button"
+      onClick={back}
+      aria-label={t('common.back')}
+      className="flex size-11 items-center justify-center rounded-full hover:bg-muted active:bg-muted"
+    >
+      <ArrowLeft className="size-5" />
+    </button>
+  )
+}
+
 const LAUNCH_KEY = 'foodnesi.launched'
 
 /**
@@ -73,6 +109,8 @@ export function AppShell() {
   // "Nova ponuda" is dimmed until the partner rules are accepted (it opens the acceptance card).
   const termsPending = usePartnerTermsPending()
   const locked = (to: string) => termsPending && to === '/business/new'
+  const { pathname } = useRouterLocation()
+  const isTabRoot = pathname === '/' || navItems.some(({ to }) => pathname === to || pathname === `${to}/`)
   return (
     <div className="min-h-dvh">
       <ScrollToTop />
@@ -80,11 +118,17 @@ export function AppShell() {
       <NativePush />
       <OpenScannerOnLaunch />
       <header className="sticky top-0 z-30 border-b border-border/60 bg-background/85 pt-safe backdrop-blur-lg">
-        <div className="mx-auto flex h-16 max-w-6xl items-center gap-4 px-4">
+        <div className="mx-auto flex h-16 max-w-6xl items-center gap-2 px-2 md:gap-4 md:px-4">
+          {/* Phones: back · location (centred) · bell. Fixed-width sides keep the location centred. */}
+          <div className="flex w-11 shrink-0 md:hidden">
+            <HeaderBack show={!isTabRoot} />
+          </div>
           <Link to="/" className="hidden shrink-0 md:block" aria-label={t('brand.name')}>
             <Logo />
           </Link>
-          <LocationPicker className="-ml-2 md:ml-2" />
+          <div className="flex min-w-0 flex-1 justify-center md:flex-none">
+            <LocationPicker className="md:ml-2" />
+          </div>
           <nav className="ml-auto hidden items-center gap-1 md:flex" aria-label="Glavna navigacija">
             {navItems.map(({ to, label, Icon, end }) => (
               <NavLink
@@ -104,7 +148,7 @@ export function AppShell() {
               </NavLink>
             ))}
           </nav>
-          <div className="ml-auto md:ml-0">
+          <div className="flex w-11 shrink-0 justify-end md:w-auto">
             <NotificationBell />
           </div>
         </div>

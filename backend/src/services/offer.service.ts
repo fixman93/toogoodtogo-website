@@ -8,6 +8,7 @@ import { escapeRegex } from '../utils/text.js'
 import { zonedTime } from '../utils/time.js'
 import type { CreateOfferInput, OfferFilters, OfferListQuery, OfferLocationsQuery, UpdateOfferInput } from '../validators/offer.validators.js'
 import { assertBusinessAccess, type Actor } from './access.service.js'
+import { featuredBusinessIds } from './feature.service.js'
 import { notify } from './notification.service.js'
 import { notifyIfAvailable } from './waitlist.service.js'
 import { deleteIfOwned } from './storage.service.js'
@@ -70,6 +71,7 @@ export async function list(query: OfferListQuery) {
   if (query.maxPriceMinor) pipeline.push({ $match: { effectivePrice: { $lte: query.maxPriceMinor } } })
 
   const sort = query.sort ?? (hasOrigin ? 'distance' : 'pickup')
+  const featuredIds = sort === 'price' ? [] : await featuredBusinessIds()
   const sortStage: Record<string, 1 | -1> = { soldOut: 1 }
   // Paid "Istaknuto" offers come first (not when sorting by price), and only nearby ones (≤ 10 km) when the customer's position is known.
   if (sort !== 'price') sortStage.boosted = -1
@@ -99,7 +101,11 @@ export async function list(query: OfferListQuery) {
       $addFields: {
         soldOut: { $eq: ['$quantityAvailable', 0] },
         boosted: {
-          $and: [{ $gt: [{ $ifNull: ['$boostedUntil', null] }, new Date()] }, ...(hasOrigin ? [{ $lte: ['$distanceMeters', BOOST_RADIUS_M] }] : [])],
+          $and: [
+            // Boosted offer, or any bag of a featured partner ("Izdvojeni partner").
+            { $or: [{ $gt: [{ $ifNull: ['$boostedUntil', null] }, new Date()] }, { $in: ['$business', featuredIds] }] },
+            ...(hasOrigin ? [{ $lte: ['$distanceMeters', BOOST_RADIUS_M] }] : []),
+          ],
         },
       },
     },

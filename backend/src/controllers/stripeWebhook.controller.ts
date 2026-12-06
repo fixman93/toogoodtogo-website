@@ -2,6 +2,7 @@ import type { Request, Response } from 'express'
 import type Stripe from 'stripe'
 import { env } from '../config/env.js'
 import * as payments from '../services/payment.service.js'
+import * as features from '../services/feature.service.js'
 import * as reservations from '../services/reservation.service.js'
 
 /**
@@ -24,12 +25,19 @@ export async function handleStripeWebhook(req: Request, res: Response) {
 }
 
 const ours = (metadata: Stripe.Metadata | null | undefined) => metadata?.app === env.STRIPE_APP && !!metadata.reservationId
+/** A promotion package bought by a partner ("Izdvojeni partner"). */
+const featurePurchase = (metadata: Stripe.Metadata | null | undefined) => (metadata?.app === env.STRIPE_APP ? metadata.featurePurchaseId : undefined)
 
 async function handle(event: Stripe.Event) {
   switch (event.type) {
     case 'checkout.session.completed':
     case 'checkout.session.async_payment_succeeded': {
       const session = event.data.object
+      const purchaseId = featurePurchase(session.metadata)
+      if (purchaseId) {
+        if (session.payment_status === 'paid') await features.confirmPaid(purchaseId, session.id, payments.paymentIntentId(session))
+        return
+      }
       if (!ours(session.metadata) || session.payment_status !== 'paid') return
       await reservations.confirmPayment(session.metadata!.reservationId!, session.id, payments.paymentIntentId(session))
       return
@@ -37,6 +45,11 @@ async function handle(event: Stripe.Event) {
     case 'checkout.session.expired':
     case 'checkout.session.async_payment_failed': {
       const session = event.data.object
+      const purchaseId = featurePurchase(session.metadata)
+      if (purchaseId) {
+        await features.markExpired(purchaseId)
+        return
+      }
       if (!ours(session.metadata)) return
       await reservations.releaseUnpaid(session.metadata!.reservationId!, 'expired')
       return

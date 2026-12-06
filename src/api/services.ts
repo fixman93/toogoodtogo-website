@@ -4,6 +4,11 @@
  */
 import { api } from './client'
 import type {
+  AdminFeaturing,
+  FeaturePackage,
+  FeaturePackageInput,
+  FeaturePurchase,
+  PartnerFeaturing,
   StaffAccess,
   Team,
   PartnerIntegrity,
@@ -141,7 +146,7 @@ export const offersApi = {
 }
 
 export const businessesApi = {
-  list: (params: { owner?: 'me'; city?: string; sort?: 'name' | 'new'; limit?: number } = {}) =>
+  list: (params: { owner?: 'me'; city?: string; sort?: 'name' | 'new'; featured?: boolean; lat?: number; lng?: number; maxDistanceKm?: number; limit?: number } = {}) =>
     api.get<ApiList<Business>>('/businesses', { params }).then((res) => res.data),
   get: (id: string) => unwrap<Business>(api.get(`/businesses/${id}`)),
   create: (body: BusinessInput) => unwrap<Business>(api.post('/businesses', body)),
@@ -220,6 +225,11 @@ export const favoritesApi = {
 }
 
 export const adminApi = {
+  featuring: () => unwrap<AdminFeaturing>(api.get('/admin/featuring')),
+  createFeaturePackage: (body: FeaturePackageInput) => unwrap<FeaturePackage>(api.post('/admin/featuring/packages', body)),
+  updateFeaturePackage: (id: string, body: Partial<FeaturePackageInput>) => unwrap<FeaturePackage>(api.patch(`/admin/featuring/packages/${id}`, body)),
+  featureBusiness: (businessId: string, days: number) => unwrap<{ id: string; featuredUntil: string }>(api.post(`/admin/businesses/${businessId}/featuring`, { days })),
+  unfeatureBusiness: (businessId: string) => unwrap<{ id: string; featuredUntil: null }>(api.delete(`/admin/businesses/${businessId}/featuring`)),
   stats: () => unwrap<AdminStats>(api.get('/admin/stats')),
   users: (params: { q?: string; role?: Role; limit?: number }) =>
     api.get<ApiList<AdminUser>>('/admin/users', { params }).then((res) => res.data),
@@ -280,6 +290,10 @@ export const adminApi = {
 }
 
 export const partnerApi = {
+  featuring: () => unwrap<PartnerFeaturing>(api.get('/partner/featuring')),
+  featureCheckout: (body: { businessId: string; packageId: string; client: 'web' | 'app' }) =>
+    unwrap<{ purchaseId: string; checkoutUrl: string }>(api.post('/partner/featuring/checkout', body)),
+  featurePurchase: (id: string) => unwrap<FeaturePurchase>(api.get(`/partner/featuring/purchases/${id}`)),
   /** Sales and stock for one local day (YYYY-MM-DD, default today). */
   sales: (params: { date?: string; businessId?: string }) => unwrap<SalesReport>(api.get('/partner/sales', { params })),
   orders: (params: { date?: string; status?: 'active' | 'collected' | 'cancelled' | 'expired'; businessId?: string }) =>

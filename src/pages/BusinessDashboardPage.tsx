@@ -314,6 +314,7 @@ function Dashboard() {
         <Tile to="/business/locations/new" icon={Plus} label={t('partner.addLocation')} disabled={termsPending} />
         <Tile to="/business/schedules" icon={Repeat} label={t('repeat.title')} />
         <Tile to="/business/counter" icon={MonitorSmartphone} label={t('counter.title')} />
+        <Tile to="/business/promote" icon={Megaphone} label={t('feature.title')} />
         <Tile to="/business/promotions" icon={TicketPercent} label={t('promo.title')} />
         <Tile to="/business/donations" icon={HandHeart} label={t('donations.title')} />
         <Tile to="/business/statements" icon={ReceiptText} label={t('statement.title')} />

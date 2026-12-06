@@ -84,6 +84,43 @@ export async function createCheckout(r: ReservationRef, options: { businessName:
   )
 }
 
+/** Hosted payment page for a promotion package ("Izdvojeni partner") bought by a partner. */
+export async function createFeatureCheckout(
+  p: { id: string; packageName: string; days: number; priceMinor: number; currency: string; businessId: string; ownerId: string },
+  options: { businessName: string; email?: string; client?: 'web' | 'app' },
+) {
+  const metadata = { app: env.STRIPE_APP, featurePurchaseId: p.id, businessId: p.businessId, userId: p.ownerId }
+  const back = `${env.APP_URL}${options.client === 'app' ? '/app-return' : ''}/business/promote?purchase=${p.id}`
+  return stripe().checkout.sessions.create(
+    {
+      mode: 'payment',
+      line_items: [
+        {
+          quantity: 1,
+          price_data: {
+            currency: p.currency.toLowerCase(),
+            unit_amount: p.priceMinor,
+            product_data: {
+              name: `Izdvojeni partner · ${p.packageName}`,
+              description: `${options.businessName} · ${p.days} ${p.days === 1 ? 'dan' : 'dana'} na vrhu ponude`,
+              metadata: { app: env.STRIPE_APP },
+            },
+          },
+        },
+      ],
+      client_reference_id: p.id,
+      ...(options.email ? { customer_email: options.email } : {}),
+      metadata,
+      payment_intent_data: { metadata, description: `Foodnesi promocija · ${options.businessName} · ${p.packageName}` },
+      // One hour to pay; an abandoned checkout lapses and the purchase is marked expired.
+      expires_at: Math.floor(Date.now() / 1000) + 60 * 60,
+      success_url: `${back}&payment=success`,
+      cancel_url: `${back}&payment=cancel`,
+    },
+    { idempotencyKey: `foodnesi-feature-checkout-${p.id}` },
+  )
+}
+
 export const retrieveCheckout = (sessionId: string) => stripe().checkout.sessions.retrieve(sessionId)
 
 /**

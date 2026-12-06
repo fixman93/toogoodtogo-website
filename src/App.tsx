@@ -19,6 +19,7 @@ import { SalesPage } from '@/pages/partner/SalesPage'
 import { DonationsPage } from '@/pages/partner/DonationsPage'
 import { IntegrationsPage } from '@/pages/partner/IntegrationsPage'
 import { PromotionsPage } from '@/pages/partner/PromotionsPage'
+import { PromotePage } from '@/pages/partner/PromotePage'
 import { StatementPage } from '@/pages/partner/StatementPage'
 import { PickupsPage } from '@/pages/partner/PickupsPage'
 import { QuickOfferPage } from '@/pages/partner/QuickOfferPage'
@@ -85,6 +86,7 @@ const router = createBrowserRouter([
       { path: 'impact', element: <ImpactPage /> },
       { path: 'rewards', element: <RewardsPage /> },
       { path: 'business/promotions', element: <PromotionsPage /> },
+      { path: 'business/promote', element: <PromotePage /> },
       { path: 'business/donations', element: <DonationsPage /> },
       { path: 'business/statements', element: <StatementPage /> },
       { path: 'business/pickups', element: <PickupsPage /> },

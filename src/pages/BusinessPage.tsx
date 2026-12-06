@@ -8,6 +8,7 @@ import { OfferCard } from '@/components/offers/OfferCard'
 import { ReviewList } from '@/components/offers/ReviewList'
 import { BagPhotos } from '@/components/offers/BagPhotos'
 import { CATEGORY_ICONS } from '@/components/offers/categories'
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -42,7 +43,7 @@ export function BusinessPage() {
           size="icon"
           aria-label={t('common.back')}
           onClick={() => (window.history.length > 1 ? navigate(-1) : navigate('/'))}
-          className="absolute top-3 left-3 bg-white/90 shadow-sm backdrop-blur hover:bg-white"
+          className="absolute top-3 left-3 hidden bg-white/90 shadow-sm backdrop-blur hover:bg-white md:inline-flex"
         >
           <ArrowLeft className="size-5" />
         </Button>
@@ -54,6 +55,11 @@ export function BusinessPage() {
         <p className="flex items-center gap-1.5 text-sm font-semibold text-muted-foreground">
           <CategoryIcon className="size-4" />
           {t(`category.${business.category}`)}
+          {business.featured && (
+            <Badge variant="accent" className="ml-1">
+              {t('boost.badge')}
+            </Badge>
+          )}
         </p>
         <h1 className="mt-1 text-2xl font-extrabold tracking-tight sm:text-3xl">{business.name}</h1>
         <p className="mt-1 flex items-center gap-1 text-sm">

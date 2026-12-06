@@ -58,6 +58,7 @@ import { currentMonth } from '@/lib/time'
 import { TicketStatusBadge, TicketThread } from '@/features/support/TicketThread'
 import { PromotionsManager } from '@/features/promotions/PromotionsManager'
 import { RewardsTab } from '@/features/admin/RewardsTab'
+import { FeaturingTab } from '@/features/admin/FeaturingTab'
 import { DonationTable } from '@/pages/partner/DonationsPage'
 import { OpenMonths, SettlementInfo } from '@/pages/partner/StatementPage'
 import { PartnerEarnings, StatementSales } from '@/features/business/PartnerEarnings'
@@ -66,9 +67,9 @@ import { NoteItem } from '@/features/business/StandingNotice'
 import { cn } from '@/lib/utils'
 import { MARKETS } from '@/config/markets'
 
-const TABS = ['overview', 'applications', 'users', 'partners', 'businesses', 'reservations', 'reviews', 'support', 'promotions', 'rewards', 'finance', 'payments', 'integrity', 'donations', 'audit'] as const
+const TABS = ['overview', 'applications', 'users', 'partners', 'businesses', 'reservations', 'reviews', 'support', 'promotions', 'featuring', 'rewards', 'finance', 'payments', 'integrity', 'donations', 'audit'] as const
 /** Tabs only the super admin (role "admin") sees, whatever the permissions say. */
-const SUPER_ADMIN_TABS: readonly Tab[] = ['payments']
+const SUPER_ADMIN_TABS: readonly Tab[] = ['payments', 'featuring']
 type Tab = (typeof TABS)[number]
 /** Which permission each tab needs (mirrors the API). */
 const TAB_PERMISSION: Record<Tab, Permission> = {
@@ -81,6 +82,7 @@ const TAB_PERMISSION: Record<Tab, Permission> = {
   reviews: 'reviews.moderate',
   support: 'support.manage',
   promotions: 'promotions.manage',
+  featuring: 'finance.manage',
   rewards: 'rewards.manage',
   finance: 'finance.view',
   payments: 'finance.manage',
@@ -1807,6 +1809,7 @@ function AdminPanel() {
       {tab === 'reviews' && <ReviewsTab />}
       {tab === 'support' && <SupportTab />}
       {tab === 'promotions' && <PromotionsManager platform />}
+      {tab === 'featuring' && <FeaturingTab />}
       {tab === 'rewards' && <RewardsTab />}
       {tab === 'finance' && <FinanceTab />}
       {tab === 'integrity' && <IntegrityTab />}

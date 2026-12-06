@@ -136,6 +136,8 @@ export interface BusinessSummary {
   delivery?: DeliverySettings | null
   /** Online prepayment by card (default) or paying in the shop (only when the platform approved it). */
   paymentMode?: PaymentMode
+  /** "Izdvojeni partner": the location and its bags are shown first. */
+  featured?: boolean
 }
 
 export type PaymentMode = 'online' | 'pay_at_pickup'
@@ -479,6 +481,7 @@ export type NotificationType =
   | 'delivery_arrived'
   | 'delivery_message'
   | 'offer_boost'
+  | 'partner_featured'
   | 'challenge'
   | 'integrity_alert'
   | 'offer_new'
@@ -1125,4 +1128,64 @@ export interface Team {
 export interface StaffAccess {
   ownerId: string | null
   businessIds: string[]
+}
+
+// ---------------------------------------------------------------------------
+// "Izdvojeni partner": promotion packages (super admin) bought by partners (Stripe)
+
+export interface FeaturePackage {
+  id: string
+  name: string
+  description: string | null
+  days: number
+  priceMinor: number
+  currency: string
+  isActive: boolean
+}
+
+export type FeaturePackageInput = Pick<FeaturePackage, 'name' | 'days' | 'priceMinor' | 'currency'> & { description?: string; isActive?: boolean }
+
+export type FeaturePurchaseStatus = 'pending' | 'paid' | 'expired' | 'granted' | 'revoked'
+
+export interface FeaturePurchase {
+  id: string
+  businessId: string
+  businessName: string | null
+  packageName: string
+  days: number
+  priceMinor: number
+  currency: string
+  source: 'stripe' | 'admin'
+  status: FeaturePurchaseStatus
+  startsAt: string | null
+  endsAt: string | null
+  createdAt: string
+}
+
+export interface FeatureTotals {
+  reservations: number
+  bags: number
+  revenueMinor: number
+  customers: number
+}
+
+/** What happened during a promotion period, next to the same number of days before it. */
+export interface FeatureReport {
+  state: 'upcoming' | 'running' | 'finished'
+  during: FeatureTotals | null
+  before: FeatureTotals | null
+}
+
+export interface PartnerFeaturing {
+  paymentsAvailable: boolean
+  locations: { id: string; name: string; city: string; isActive: boolean; featuredUntil: string | null }[]
+  packages: FeaturePackage[]
+  purchases: (FeaturePurchase & { report: FeatureReport | null })[]
+}
+
+export interface AdminFeaturing {
+  packages: FeaturePackage[]
+  currencies: string[]
+  featured: { id: string; name: string; city: string; featuredUntil: string }[]
+  purchases: FeaturePurchase[]
 }

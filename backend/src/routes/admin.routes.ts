@@ -1,5 +1,6 @@
 import { Router } from 'express'
 import * as c from '../controllers/admin.controller.js'
+import * as feature from '../controllers/feature.controller.js'
 import { adminTickets } from '../controllers/support.controller.js'
 import { authenticate, requirePermission, requireRole } from '../middleware/auth.js'
 
@@ -49,6 +50,12 @@ adminRoutes.patch('/businesses/:id/commission', requirePermission('finance.view'
 adminRoutes.patch('/businesses/:id/pay-at-pickup', requireRole('admin'), c.setPayAtPickup)
 // Card payment history (Stripe) — super admin only.
 adminRoutes.get('/card-payments', requireRole('admin'), c.cardPayments)
+// "Izdvojeni partner": promotion packages and featuring locations — super admin only.
+adminRoutes.get('/featuring', requireRole('admin'), feature.adminOverview)
+adminRoutes.post('/featuring/packages', requireRole('admin'), feature.createPackage)
+adminRoutes.patch('/featuring/packages/:id', requireRole('admin'), feature.updatePackage)
+adminRoutes.post('/businesses/:id/featuring', requireRole('admin'), feature.grant)
+adminRoutes.delete('/businesses/:id/featuring', requireRole('admin'), feature.revoke)
 adminRoutes.get('/donations', requirePermission('donations.view'), c.listDonations)
 // Foodnesi Rewards: program config, catalog, and redemption/fulfillment oversight.
 adminRoutes.get('/rewards/config', requirePermission('rewards.manage'), c.getLoyaltyConfig)

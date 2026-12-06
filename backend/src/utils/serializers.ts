@@ -6,7 +6,7 @@
 import type { Types } from 'mongoose'
 import { permissionsFor } from '../config/permissions.js'
 import { legalStatus } from './legal.js'
-import { effectivePriceMinor, paymentModeOf, type IBusiness, type IFavorite, type IOffer, type IReservation, type IReview, type IUser } from '../models/index.js'
+import { effectivePriceMinor, isFeatured, paymentModeOf, type IBusiness, type IFavorite, type IOffer, type IReservation, type IReview, type IUser } from '../models/index.js'
 
 type WithId<T> = T & { _id: Types.ObjectId }
 
@@ -46,6 +46,8 @@ export function serializeBusinessSummary(b: WithId<IBusiness>) {
     delivery: b.delivery?.enabled ? serializeDelivery(b.delivery) : null,
     /** Online prepayment (default) or paying in the shop (approved by the platform). */
     paymentMode: paymentModeOf(b),
+    /** "Izdvojeni partner" (bought package or set by the super admin): shown first. */
+    featured: isFeatured(b),
   }
 }
 
@@ -98,7 +100,8 @@ export function serializeOffer(o: WithId<IOffer> & { distanceMeters?: number }, 
     timezone: o.timezone,
     status: o.pickupEnd.getTime() < Date.now() ? 'expired' : o.status,
     reservedCount: o.reservedCount,
-    boosted: !!o.boostedUntil && o.boostedUntil > new Date(),
+    // Shown first with an "Istaknuto" badge: this offer was boosted, or its location is a featured partner.
+    boosted: (!!o.boostedUntil && o.boostedUntil > new Date()) || isFeatured(business),
     ...(o.schedule ? { scheduleId: o.schedule.toString() } : {}),
     ...(o.distanceMeters != null ? { distanceMeters: Math.round(o.distanceMeters) } : {}),
   }

@@ -4,8 +4,14 @@ import { category, pagination } from './common.js'
 
 export const businessListQuery = z.object({
   owner: z.literal('me').optional(),
-  /** 'new' = newest partners first (Discover). */
+  /** 'new' = partners that joined in the last few weeks, newest first (Discover). */
   sort: z.enum(['name', 'new']).default('name'),
+  /** Only featured partners ("Izdvojeni partneri"), the ones with the latest end date first. */
+  featured: z.enum(['true', 'false']).optional().transform((v) => v === 'true'),
+  /** With `featured`: only locations within `maxDistanceKm` of this point. */
+  lat: z.coerce.number().min(-90).max(90).optional(),
+  lng: z.coerce.number().min(-180).max(180).optional(),
+  maxDistanceKm: z.coerce.number().min(1).max(200).optional(),
   city: z.string().trim().optional(),
   category: category.optional(),
   ...pagination,

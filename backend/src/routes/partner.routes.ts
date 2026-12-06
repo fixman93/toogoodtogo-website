@@ -1,5 +1,6 @@
 import { Router } from 'express'
 import * as c from '../controllers/partner.controller.js'
+import * as feature from '../controllers/feature.controller.js'
 import { authenticate, requireRole } from '../middleware/auth.js'
 
 const owner = [authenticate, requireRole('business', 'admin')]
@@ -31,6 +32,10 @@ partnerRoutes.post('/webhooks', ...owner, c.createWebhook)
 partnerRoutes.patch('/webhooks/:id', ...owner, c.updateWebhook)
 partnerRoutes.delete('/webhooks/:id', ...owner, c.deleteWebhook)
 partnerRoutes.post('/webhooks/:id/test', ...owner, c.testWebhook)
+// "Izdvojeni partner": promotion packages, paid by card (Stripe).
+partnerRoutes.get('/featuring', ...owner, feature.partnerOverview)
+partnerRoutes.post('/featuring/checkout', ...owner, feature.checkout)
+partnerRoutes.get('/featuring/purchases/:id', ...owner, feature.purchaseStatus)
 
 /** "Postani partner" — any signed-in user can apply; admins decide in /admin. */
 export const applicationRoutes = Router()

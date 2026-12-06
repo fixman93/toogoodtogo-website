@@ -30,6 +30,8 @@ export interface IBusiness {
    * when this location may take payment in the shop instead.
    */
   payAtPickup?: { approvedAt: Date; approvedBy: Types.ObjectId; note?: string }
+  /** "Izdvojeni partner": the location and its bags are shown first until then (bought package or set by the super admin). */
+  featuredUntil?: Date
   /** Set when a location with history (reservations/reviews) is deleted; hidden everywhere. */
   deletedAt?: Date
   createdAt: Date
@@ -101,12 +103,16 @@ const businessSchema = new Schema<IBusiness>(
       ),
       default: undefined,
     },
+    featuredUntil: { type: Date, index: true },
     deletedAt: { type: Date, index: true },
   },
   { timestamps: true },
 )
 
 businessSchema.index({ location: '2dsphere' })
+
+/** Featured right now ("Izdvojeni partner"). */
+export const isFeatured = (b: Pick<IBusiness, 'featuredUntil'>, now = new Date()) => !!b.featuredUntil && b.featuredUntil > now
 
 export type PaymentMode = 'online' | 'pay_at_pickup'
 /** How customers pay at this location: online in advance unless the platform approved paying in the shop. */

@@ -2,7 +2,7 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { uploadsApi, type CreateReservationBody, type ImageKind } from '@/api/services'
 import { adminApi, authApi, businessesApi, favoritesApi, notificationsApi, offersApi, partnerApi, promotionsApi, reservationsApi, rewardsApi, schedulesApi, supportApi, waitlistApi } from '@/api/services'
-import type { AdminReward, CardPaymentFilter, BoostKind, DeliveryMessageKey, OfferScheduleInput, Donation, PromotionInput, RedemptionStatus, TicketCategory, TicketStatus, WebhookEvent, ApplicationStatus, BoundingBox, BusinessInput, PartnerApplicationInput, ReservationStatus, Favorite, FavoriteTarget, OfferFilters, OfferInput, OfferPatch, OfferQuery, Reservation, Role, User } from '@/api/types'
+import type { FeaturePackageInput, AdminReward, CardPaymentFilter, BoostKind, DeliveryMessageKey, OfferScheduleInput, Donation, PromotionInput, RedemptionStatus, TicketCategory, TicketStatus, WebhookEvent, ApplicationStatus, BoundingBox, BusinessInput, PartnerApplicationInput, ReservationStatus, Favorite, FavoriteTarget, OfferFilters, OfferInput, OfferPatch, OfferQuery, Reservation, Role, User } from '@/api/types'
 import { ME_QUERY_KEY, useAuth } from '@/features/auth/auth-context'
 
 export function useOffers(query: OfferQuery, options: { enabled?: boolean } = {}) {
@@ -870,5 +870,63 @@ export function useSetRedemptionFulfillment() {
   return useMutation({
     mutationFn: ({ id, note }: { id: string; note: string }) => adminApi.setRedemptionFulfillment(id, note),
     onSettled: () => queryClient.invalidateQueries({ queryKey: ['admin', 'rewards', 'redemptions'] }),
+  })
+}
+
+// ---------------------------------------------------------------------------
+// "Izdvojeni partner"
+
+/** Featured partners near the customer (Discover, top). */
+export function useFeaturedPartners(origin: { lat: number; lng: number }, maxDistanceKm: number) {
+  return useQuery({
+    queryKey: ['businesses', 'featured', origin.lat, origin.lng, maxDistanceKm],
+    queryFn: () => businessesApi.list({ featured: true, ...origin, maxDistanceKm, limit: 10 }),
+    staleTime: 300_000,
+  })
+}
+
+export function usePartnerFeaturing() {
+  return useQuery({ queryKey: ['partner', 'featuring'], queryFn: partnerApi.featuring })
+}
+
+export function useFeatureCheckout() {
+  return useMutation({ mutationFn: partnerApi.featureCheckout })
+}
+
+/** Return page after Stripe: polls until the payment is confirmed (webhook or Stripe lookup). */
+export function useFeaturePurchase(id: string | null) {
+  const queryClient = useQueryClient()
+  return useQuery({
+    queryKey: ['partner', 'featuring', 'purchase', id],
+    queryFn: async () => {
+      const purchase = await partnerApi.featurePurchase(id!)
+      // Exact: a prefix match would also refetch this query, again and again.
+      if (purchase.status !== 'pending') void queryClient.invalidateQueries({ queryKey: ['partner', 'featuring'], exact: true })
+      return purchase
+    },
+    enabled: !!id,
+    refetchInterval: (query) => (query.state.data?.status === 'pending' && query.state.dataUpdateCount < 20 ? 3000 : false),
+  })
+}
+
+export function useAdminFeaturing() {
+  return useQuery({ queryKey: ['admin', 'featuring'], queryFn: adminApi.featuring })
+}
+
+export function useSaveFeaturePackage() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, ...body }: Partial<FeaturePackageInput> & { id?: string }) =>
+      id ? adminApi.updateFeaturePackage(id, body) : adminApi.createFeaturePackage(body as FeaturePackageInput),
+    onSettled: () => refresh(queryClient, [['admin', 'featuring']]),
+  })
+}
+
+export function useSetFeatured() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ businessId, days }: { businessId: string; days: number | null }): Promise<{ id: string; featuredUntil: string | null }> =>
+      days ? adminApi.featureBusiness(businessId, days) : adminApi.unfeatureBusiness(businessId),
+    onSettled: () => refresh(queryClient, [['admin', 'featuring'], ['admin', 'businesses'], ...CATALOG_VIEWS]),
   })
 }

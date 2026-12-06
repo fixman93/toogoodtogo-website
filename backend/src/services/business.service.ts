@@ -10,12 +10,26 @@ import { audit } from './audit.service.js'
 import { deleteIfOwned } from './storage.service.js'
 import { assertCanAddLocations } from './partner-onboarding.service.js'
 
+/** How long a partner stays in "Novi partneri" after joining. */
+export const NEW_PARTNER_DAYS = 21
+
 /** "No free-delivery threshold" arrives as null; store it as missing. */
 const normalizeDelivery = (d: CreateBusinessInput['delivery']) => (d ? { ...d, freeFromMinor: d.freeFromMinor ?? undefined } : undefined)
 const toPoint = ({ lat, lng }: { lat: number; lng: number }) => ({ type: 'Point' as const, coordinates: [lng, lat] as [number, number] })
 
 export async function list(
-  query: { owner?: 'me'; city?: string; category?: string; sort: 'name' | 'new'; page: number; limit: number },
+  query: {
+    owner?: 'me'
+    city?: string
+    category?: string
+    sort: 'name' | 'new'
+    featured?: boolean
+    lat?: number
+    lng?: number
+    maxDistanceKm?: number
+    page: number
+    limit: number
+  },
   actor?: Actor,
 ) {
   // `deletedAt: null` also matches documents without the field.
@@ -29,9 +43,16 @@ export async function list(
   }
   if (query.city) filter['address.city'] = new RegExp(`^${escapeRegex(query.city)}$`, 'i')
   if (query.category) filter.category = query.category
+  // "Novi partneri" on Discover: only partners that joined recently, so old (test) locations drop out on their own.
+  if (query.sort === 'new' && query.owner !== 'me') filter.createdAt = { $gte: new Date(Date.now() - NEW_PARTNER_DAYS * 86_400_000) }
+  if (query.featured) filter.featuredUntil = { $gt: new Date() }
+  if (query.lat != null && query.lng != null && query.maxDistanceKm) {
+    filter.location = { $geoWithin: { $centerSphere: [[query.lng, query.lat], query.maxDistanceKm / 6378.1] } }
+  }
+  const order: Record<string, 1 | -1> = query.featured ? { featuredUntil: -1 } : query.sort === 'new' ? { createdAt: -1 } : { name: 1 }
 
   const [items, total] = await Promise.all([
-    Business.find(filter).sort(query.sort === 'new' ? { createdAt: -1 } : { name: 1 }).skip((query.page - 1) * query.limit).limit(query.limit),
+    Business.find(filter).sort(order).skip((query.page - 1) * query.limit).limit(query.limit),
     Business.countDocuments(filter),
   ])
   return { items: items.map(serializeBusiness), meta: { page: query.page, limit: query.limit, total } }

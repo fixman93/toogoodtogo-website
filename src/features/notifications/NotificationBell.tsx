@@ -23,6 +23,7 @@ const ICONS: Record<NotificationType, LucideIcon> = {
   delivery_arrived: DoorOpen,
   delivery_message: MessageCircle,
   offer_boost: Megaphone,
+  partner_featured: Megaphone,
   challenge: Flame,
   integrity_alert: ShieldAlert,
   offer_new: Store,
